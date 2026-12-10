@@ -1,0 +1,58 @@
+---
+name: flow-images
+description: "Generate still images with Google Flow (labs.google/flow) image models such as Nano Banana 3 via an agent-driven browser: standard-mode prompting, per-image checklist QA, and original-size download. Use when creating product shots, illustrations, or reference images in Flow. Do NOT use for video generation, Flow Music, or API/Playwright-based image generation."
+compatibility: Requires browser access with an authenticated Google Flow session (18+, supported region), Python 3.10+ for the local image checker.
+metadata:
+  author: flow-images
+  version: "1.2.0"
+---
+
+# Google Flow 生图（浏览器）
+
+在 Google Flow 里用标准模式生成静态图：先把需求拆成可核查清单，再生成、看图判读、下载落盘并做本地校验。不走 API/MCP/Playwright（那是另一套已完成的社区方案），本 skill 是 agent 驱动浏览器的人肉流程。
+
+## Workflow
+
+1. **定义需求清单**
+   - 把用户需求拆成逐条可判定的项：主体、构图、比例、文字拼写（无文字即写「无文字」）、物体计数（精确数量写明）、禁用元素；需要透明底时把「透明背景」列为一项（落盘后须以 `--expect-alpha` 验真 alpha，不看页面预览判断）。
+   - Completion criterion: 清单每条都能在成图上直接判「通过/不通过」，没有「有 AI 味」这类不可判定标准。
+
+2. **建项目并核对生成设置**
+   - 浏览器步骤先读 [`references/flow-images.md`](references/flow-images.md)；遇登录、选号、CAPTCHA/人机验证立即停手，把窗口交给用户，不绕过。
+   - 新建项目后点提示框的设置触发器，逐项核对并设置：模式＝图片（不是视频）、模型、宽高比、分辨率（1K/2K）、输出数量；确认面板显示「生成将消耗 0 个点数」。
+   - 设置口径：模型统一 Nano Banana 3（当日限额耗尽停手报告，不自动降级其他模型；NB Pro 退役在即且仅 Ultra，不用）；比例统一默认 1:1（特殊比例仅用户当次明确指定时才改，改档以面板实况为准）；成片用 2K 原生、草稿可用 1K；思考等级统一选「高」；数量可配置（脚本顶部常量 `COUNT`，面板 x1–x4）：未指定时默认 x2（面板默认，一次多张挑最好），用户指定则按指定；每张都计 NB3 当日限额，批量生成前先确认额度够。细节见 references。
+   - Completion criterion: 设置面板确认模式为图片、模型/比例/数量与清单一致，且积分显示为 0。
+
+3. **提交生成**
+   - 把清单写进提示词（计数、文字、禁用元素都写进句子，如 `exactly three oranges`、`no text, no people`），点「开始生成」，轮询进度直到生成完成（通常约半分钟到一分钟：先等约 15 秒，再每 10–15 秒查一次，总上限约 2 分钟；超时仍无图块先刷新页面确认，再判失败）；失败先看页面提示，不无界重试（生图有每日每模型限额，见 Gotchas）。
+   - Completion criterion: 项目里出现生成图块且加载完成（自然尺寸大于 0），不是进度中状态。
+
+4. **看图判读**
+   - 一次出多张时，先在项目页看图块/缩略图按清单预选（见 references）：挑出最好的一张（最多再留一张备选），只下载选中的，不逐张下 2K 原图。
+   - 点开图块进编辑详情页；下载后直接看落盘文件（浏览器截图只作辅助，且须走 references 的 `screenshotStable()`），按第 1 步清单逐条判读。详情页的对象检测按钮可辅助计数（如三个 Orange 分别成按钮）。
+   - 「畸形手脚」只在画面应有人物、或提示词要求人物时才检；未要求人物不检。
+   - 不达标就改提示词重生一轮，修改优先走详情页的修改/对象选择（见 references）；每重生一轮先想限额，不要无限刷。
+   - Completion criterion: 清单逐条有通过结论；不通过项已改提示词重生或如实报告给用户。
+
+5. **下载与本地校验**
+   - 在编辑详情页点下载按钮，菜单选「原始大小」项（4K/8K 是升级项，不要点）；浏览器下载先挂起 download 事件再点菜单项，同脚本内 `saveAs` 到目标路径；点「原始大小」实际按 2K 重新出图，分钟级耗时、时长不定——分段等待（间隔 `POLL_MS` 默认 20 秒、脚本顶部常量可按次改，回读页面状态，未空闲就继续，总上限默认 10 分钟），期间不重复点击、不提前结束脚本，页面空闲仍无事件才重试 1 次。
+   - 用 [`scripts/check_image.py`](scripts/check_image.py) 验文件：格式魔数与扩展名一致、尺寸与所选比例/分辨率档相符、文件完整非空；需要改名时用脚本的去重命名（不覆盖已有文件）。
+          # 需要透明底时追加 --expect-alpha（无真 alpha 通道判失败）
+     ```bash
+     python scripts/check_image.py out/teapot.jpg --expect-ratio 1:1 --min-width 1024
+          # 需要透明底时追加 --expect-alpha（无真 alpha 通道判失败）
+     ```
+   - Completion criterion: `check_image.py` 退出 0，报告格式/尺寸与清单一致，落盘路径可复查。
+
+## Gotchas
+
+- **先确认是图片模式再生图**：视频才扣积分（人人每日 50 点＋套餐月池），生成开始即扣、失败/拦截 1 小时退回。生成前必须看到面板「0 个点数」字样；若误入视频模式，停下改回图片，不要点生成。
+- **生图 0 积分但有每日限额**：按套餐、按模型每日计数（无订阅 Nano Banana 3 1K 20/天；Plus/Pro 150/天、2K 75/天；Ultra 600/天、2K 300/天；NB2.1 与 2 Lite 共享合并池，详见 references）。限额自首次生成起 24 小时重置，失败不计数。批量前先查模型与今日用量，不要无界重试。
+- **登录与门槛停手**：须 18+ 已验证账号、在支持地区（VPN 不能绕）。登录、选号、验证码出现即停手交用户，自动推进前先 `handOff`（ego-browser）。
+- **截图须稳定化后再截、重试有上限**：实测（2026-12-10，ego-browser）Flow 页 `Page.captureScreenshot` 多次 15 秒超时，根因是主框架导航未提交期间截图无应答，超时后 ego 停掉该导航、页面恢复应答。截图一律走 references 的 `screenshotStable()`（等 `load`/`readyState complete` 后截，最多重试 3 次、退避递增）；3 次仍失败放弃截图，验图看下载落盘文件本身，计数辅以编辑页对象检测按钮。不要等 `networkidle`（Flow 持续轮询，可能永不空闲）。
+- **下载入口以实机为准**：点图块进编辑详情页（`/project/<id>/edit/<id>`）点下载按钮，再选分辨率；首项「原始大小 (2K)」为原生尺寸，4K/8K「已高清重塑＋升级」会跳升级页。悬停图块的「更多选项」点击可能被遮挡拦截，走详情页更稳。
+- **标准模式优先**：提示框的「Flow 智能体」按钮开 Agent 模式（自动选模、可批量变体），自动化不要默认开它；模型/比例/数量由 agent 显式控制走标准模式。
+- **语言与入口**：`labs.google/flow` 实测重定向到 `flow.google.com`，界面语言随账号（实测中文）。按可访问名称/语义定位控件，不硬编码 CSS 选择器，不假设英文文案。
+- **下载是 blob、格式看字节**：下载事件的建议文件名可能与目标扩展名不一致（实测建议名 `.jpg`、原生 2K 实测 2048×2048 JPEG）。落盘后用 `check_image.py` 以魔数定格式，扩展名与字节不符就以字节为准改名。
+- **直出透明须验真 alpha**：Nano Banana 3 已支持直出透明图像，需要透明底时在提示词里写明 `transparent background` 直出；页内预览会把透明区伪装成白底/棋盘格，不能凭预览判断。落盘后用 `check_image.py --expect-alpha` 验 alpha 通道（PNG color type 4/6 等），无 alpha 或格式为 JPEG 即判不通过。直出失败才回退官文路径：详情页 Extract → Remove background（原位透明，仅 NB3）或 Extract 全画布透明 PNG；两条路径计数/限额以页面实况为准。
+- **水印**：输出带 SynthID 隐形水印；可见水印可在设置中关闭，部分地区强制不可关。交付需要无可见水印时先在设置里确认，不要事后承诺。
