@@ -4,7 +4,7 @@ description: "Generate still images with Google Flow (labs.google/flow) image mo
 compatibility: Requires browser access with an authenticated Google Flow session (18+, supported region), Python 3.10+ for the local image checker.
 metadata:
   author: flow-images
-  version: "1.2.0"
+  version: "1.2.1"
 ---
 
 # Google Flow 生图（浏览器）
@@ -56,3 +56,4 @@ metadata:
 - **下载是 blob、格式看字节**：下载事件的建议文件名可能与目标扩展名不一致（实测建议名 `.jpg`、原生 2K 实测 2048×2048 JPEG）。落盘后用 `check_image.py` 以魔数定格式，扩展名与字节不符就以字节为准改名。
 - **直出透明须验真 alpha**：Nano Banana 3 已支持直出透明图像，需要透明底时在提示词里写明 `transparent background` 直出；页内预览会把透明区伪装成白底/棋盘格，不能凭预览判断。落盘后用 `check_image.py --expect-alpha` 验 alpha 通道（PNG color type 4/6 等），无 alpha 或格式为 JPEG 即判不通过。直出失败才回退官文路径：详情页 Extract → Remove background（原位透明，仅 NB3）或 Extract 全画布透明 PNG；两条路径计数/限额以页面实况为准。
 - **水印**：输出带 SynthID 隐形水印；可见水印可在设置中关闭，部分地区强制不可关。交付需要无可见水印时先在设置里确认，不要事后承诺。
+- **局部修改走「选择」工具，新版本原图单独取**：详情页点左侧「选择」→ 点画布上目标对象段 → 底部输入一句短提示 → 按 Enter 提交（点箭头按钮无效）→ 等「应用 N 项更改」出现后点应用，回项目页确认新版本（V2 徽章、新 data-media-id）。项目页/tile 下载可能给旧版，新版本原图要从新版本 edit 页的 `/asb/` 资源取。流程与取图代码见 [`references/flow-images.md`](references/flow-images.md#编辑详情页工具)。

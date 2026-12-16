@@ -90,6 +90,9 @@ async function screenshotStable(page, path) {
 实测页结构：画布大图（canvas）＋左侧工具钮「选择」（web_traffic 图标）/「剪裁」，下方「修改」（Edit）与「添加动画效果」；右侧历史记录面板（含每次生成提示词与缩略图、「重复使用提示」按钮）。
 
 - **对象选择/修改（官文）**：悬停图自动检测离散物体，可点选或拉框（最多 4 个物体），选好后 Edit 写提示词，「应用修改」（Apply changes）一次模型回合处理完。实测详情页画布上物体已生成按钮（如 Teapot、Orange 各一个，计数可据此辅助核对），顶部曾显示「正在检测对象」。
+- **局部重绘（「选择」工具，实测 2026-12-16，NB3）**：左侧工具栏点「选择」（`aria-label="选择"`，激活时 `aria-pressed="true"`）→ 画布出现对象段框（`.segment-box`，如 Girl/Hair/Umbrella 等）→ 点目标段 → 底部出现「请描述对<段>进行的更改」输入框 → 填一句短提示（如「两只触手耳饰缩小一半，其余不变。」；提示要短，长篇堆约束容易改坏别处）→ 按 Enter 提交（实测点箭头按钮无效）→ 等约 10–40 秒底部出现「应用 N 项更改」，点应用 → 回项目页确认出现新版本（V2 徽章、新 `data-media-id`）；没出现就重新提交一次并稍等再刷新。结果只重绘所选段，实测改动像素集中在很小的 bbox（可用像素差测出）。
+- **取新版本原图（实测）**：项目页顶部下载或点 tile 下载可能给旧版（V1）。进新版本的 edit 页（`/project/<projectId>/edit/<mediaId>`），用 `performance.getEntriesByType("resource")` 收集 `/asb/` URL、去掉 `=s…` 后缀得 base，逐个 `await fetch(base + "=s0", { credentials: "include" })`，取原生尺寸最大的那份（2K 档实测 2496×1664）。
+- **页面定位与弹层（实测）**：编辑页/项目页布局会变，控件按 `aria-label`/innerText 定位，不硬编码 CSS 选择器；上传入口在顶部「添加媒体菜单 → 上传」（`waitForFileChooser` + `setFiles`，路径必须是脚本字面量绝对路径），上传后小编权对话框点同意；新 taskSpace 首次进 Flow 有引导/隐私弹层，先关再操作。
 - **剪裁（Crop）**：悬停左侧剪裁钮（官文路径）。
 - **添加动画效果**：把 still 转视频的入口，属于视频路径，谨慎点（视频计积分）。
 - **历史记录**：留版本＋提示词；「重复使用提示」把旧提示词回填。旧版资产要重新当 ingredient 用须先在图上 `More → Save to projects`（官文）；悬停图 `More → Add to prompt` 可把图加回提示框（官文）。
