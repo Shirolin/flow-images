@@ -26,7 +26,10 @@ def parse_jpeg(d: bytes) -> tuple[str | None, tuple[int, int] | None]:
     """Return (structure_error, (width, height))."""
     i, size = 2, None
     while i + 3 < len(d):
-        if d[i] != 0xFF or d[i + 1] == 0xFF:  # non-marker byte or fill byte before a marker
+        i = d.find(b"\xff", i)  # jump over non-marker runs instead of scanning byte by byte
+        if i < 0 or i + 3 >= len(d):
+            break
+        if d[i + 1] == 0xFF:  # fill byte before a marker
             i += 1
             continue
         m = d[i + 1]
@@ -76,13 +79,13 @@ def image_size(fmt: str, d: bytes) -> tuple[int, int] | None:
 
 
 def validate_png(d: bytes) -> str | None:
-    pos, first, seen = 8, True, set()
+    pos, first, seen, mv = 8, True, set(), memoryview(d)
     while pos + 8 <= len(d):
         length = int.from_bytes(d[pos : pos + 4], "big")
         ctype = d[pos + 4 : pos + 8]
         end = pos + 12 + length
         if end > len(d): return "truncated PNG chunk"
-        if zlib.crc32(d[pos + 4 : pos + 8 + length]) & 0xFFFFFFFF != int.from_bytes(d[pos + 8 + length : end], "big"):
+        if zlib.crc32(mv[pos + 4 : pos + 8 + length]) & 0xFFFFFFFF != int.from_bytes(d[pos + 8 + length : end], "big"):
             return "PNG chunk CRC mismatch"
         if first:
             if ctype != b"IHDR" or length != 13: return "PNG missing IHDR"
