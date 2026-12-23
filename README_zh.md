@@ -44,6 +44,41 @@ python scripts/check_image.py assets/sample-teapot-2k.jpg --expect-ratio 1:1 --m
 {"path": "assets\\sample-teapot-2k.jpg", "ok": true, "errors": [], "bytes": 1969392, "format": "jpeg", "extension": ".jpg", "alpha": false, "width": 2048, "height": 2048}
 ```
 
+### 透明底贴纸（真实 alpha）
+
+<img src="assets/sample-cat-sticker-2k.png" alt="微笑橘猫头贴纸，头顶绿叶，粗白贴纸描边" width="360">
+
+2026-12-23 用同一个标准提示词面板生成；背景为真实 PNG 透明（以落盘文件验证，不看页面预览）：
+
+| 项目 | 值 |
+| --- | --- |
+| 模型 | Nano Banana 3 |
+| 模式 | 标准模式提示框（Flow 智能体已关闭） |
+| 宽高比 | 1:1 |
+| 分辨率 | 2K 原生 |
+| 思考等级 | 高 |
+| 输出数量 | x1 |
+| 面板积分 | 0 |
+| 落盘文件 | `2048×2048` PNG（RGBA），5,460,664 字节 |
+| 透明通道 | 57.3% 像素 `alpha = 0`，41.2% `alpha = 255`，边缘抗锯齿 |
+| 校验结果 | `ok: true`，`format: "png"`，`alpha: true` |
+
+提示词：
+
+```text
+A die-cut sticker of a cute smiling orange tabby cat head with a small green leaf on its head, bold white sticker outline, flat vector illustration, centered, transparent background, no text, no drop shadow, no people
+```
+
+校验：
+
+```bash
+python scripts/check_image.py assets/sample-cat-sticker-2k.png --expect-ratio 1:1 --expect-alpha --min-width 2048
+```
+
+```json
+{"path": "assets\\sample-cat-sticker-2k.png", "ok": true, "errors": [], "bytes": 5460664, "format": "png", "extension": ".png", "alpha": true, "width": 2048, "height": 2048}
+```
+
 ## 用途
 
 需要产品图、插画或参考图，在 Google Flow 中生成并保存为经过校验的本地文件时使用。
@@ -104,7 +139,8 @@ flow-images/
 ├── scripts/
 │   └── check_image.py            # 本地图片校验（格式/尺寸/透明通道，去重改名）
 ├── assets/
-│   └── sample-teapot-2k.jpg      # 已校验的生成样例（Nano Banana 3，1:1，2K 原生）
+│   ├── sample-teapot-2k.jpg      # 已校验的生成样例（Nano Banana 3，1:1，2K 原生）
+│   └── sample-cat-sticker-2k.png # 已校验的透明底贴纸样例（2K PNG，真实 alpha）
 ├── tests/
 │   └── test_check_image.py       # 校验脚本的 unittest 测试（头部解析 + CLI）
 ├── evals/

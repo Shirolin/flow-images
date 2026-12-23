@@ -44,6 +44,41 @@ python scripts/check_image.py assets/sample-teapot-2k.jpg --expect-ratio 1:1 --m
 {"path": "assets\\sample-teapot-2k.jpg", "ok": true, "errors": [], "bytes": 1969392, "format": "jpeg", "extension": ".jpg", "alpha": false, "width": 2048, "height": 2048}
 ```
 
+### Transparent sticker (real alpha)
+
+<img src="assets/sample-cat-sticker-2k.png" alt="Cute orange tabby cat head sticker with a green leaf and white die-cut outline" width="360">
+
+Generated on 2026-12-23 in the same standard prompt box; the background is real PNG transparency (verified from the file, not the page preview):
+
+| Setting | Value |
+| --- | --- |
+| Model | Nano Banana 3 |
+| Mode | Standard prompt box (Flow 智能体 off) |
+| Aspect ratio | 1:1 |
+| Resolution | 2K native |
+| Thinking level | 高 (High) |
+| Output count | x1 |
+| Credits shown | 0 |
+| Downloaded file | `2048×2048` PNG (RGBA), 5,460,664 bytes |
+| Alpha check | 57.3% pixels `alpha = 0`, 41.2% `alpha = 255`, anti-aliased edges |
+| Checker result | `ok: true`, `format: "png"`, `alpha: true` |
+
+Prompt:
+
+```text
+A die-cut sticker of a cute smiling orange tabby cat head with a small green leaf on its head, bold white sticker outline, flat vector illustration, centered, transparent background, no text, no drop shadow, no people
+```
+
+Verification:
+
+```bash
+python scripts/check_image.py assets/sample-cat-sticker-2k.png --expect-ratio 1:1 --expect-alpha --min-width 2048
+```
+
+```json
+{"path": "assets\\sample-cat-sticker-2k.png", "ok": true, "errors": [], "bytes": 5460664, "format": "png", "extension": ".png", "alpha": true, "width": 2048, "height": 2048}
+```
+
 ## Purpose
 
 Use when you need product shots, illustrations, or reference images generated in Google Flow and saved as verified local files.
@@ -104,7 +139,8 @@ flow-images/
 ├── scripts/
 │   └── check_image.py            # Local image verification (format/size/alpha, deduped rename)
 ├── assets/
-│   └── sample-teapot-2k.jpg      # Verified sample output (Nano Banana 3, 1:1, 2K native)
+│   ├── sample-teapot-2k.jpg      # Verified sample output (Nano Banana 3, 1:1, 2K native)
+│   └── sample-cat-sticker-2k.png # Verified transparent sticker sample (2K PNG, real alpha)
 ├── tests/
 │   └── test_check_image.py       # unittest suite for the checker (header parsing + CLI)
 ├── evals/

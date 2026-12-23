@@ -22,5 +22,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Run unit tests
         run: python -m unittest discover -s tests -q
-      - name: Check sample asset
-        run: python scripts/check_image.py assets/sample-teapot-2k.jpg --expect-ratio 1:1 --min-width 2048
+      - name: Check sample assets
+        run: |
+          python scripts/check_image.py assets/sample-teapot-2k.jpg --expect-ratio 1:1 --min-width 2048
+          python scripts/check_image.py assets/sample-cat-sticker-2k.png --expect-ratio 1:1 --expect-alpha --min-width 2048
