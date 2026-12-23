@@ -48,6 +48,17 @@ def make_webp_vp8x(width=100, height=50, alpha=False):
     return b"RIFF" + (len(body) + 4).to_bytes(4, "little") + b"WEBP" + body
 
 
+def make_webp_vp8l(width=100, height=50, alpha=False):
+    bits = (width - 1) | ((height - 1) << 14) | (int(alpha) << 28)
+    body = b"VP8L" + (5).to_bytes(4, "little") + b"\x2f" + bits.to_bytes(4, "little")
+    return b"RIFF" + (len(body) + 4).to_bytes(4, "little") + b"WEBP" + body
+
+
+def make_png_with_trns(color_type=3):
+    chunk = (1).to_bytes(4, "big") + b"tRNS" + b"\x00" + b"\x00" * 4
+    return make_png(color_type=color_type) + chunk
+
+
 def run_cli(*argv):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -76,6 +87,11 @@ class HeaderParsingTests(unittest.TestCase):
         self.assertTrue(check_image.has_alpha("png", make_png(color_type=6)))
         self.assertTrue(check_image.has_alpha("png", make_png(color_type=4)))
         self.assertFalse(check_image.has_alpha("png", make_png(color_type=2)))
+        self.assertTrue(check_image.has_alpha("png", make_png_with_trns(3)))
+        self.assertFalse(check_image.has_alpha("png", make_png(color_type=3)))
+        # Truncated/garbled header must not yield dimensions.
+        self.assertIsNone(check_image.image_size("png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 20))
+        self.assertIsNone(check_image.image_size("jpeg", b"\xff\xd8\xff"))
 
     def test_gif_alpha_uses_gce_not_palette_bits(self):
         # packed=0x81 sets GCT flag and a size bit; it must NOT imply transparency.
@@ -88,6 +104,12 @@ class HeaderParsingTests(unittest.TestCase):
         self.assertEqual(check_image.image_size("webp", data), (320, 200))
         self.assertTrue(check_image.has_alpha("webp", data))
         self.assertFalse(check_image.has_alpha("webp", make_webp_vp8x(8, 8, alpha=False)))
+
+    def test_webp_vp8l_size_and_alpha(self):
+        data = make_webp_vp8l(640, 480, alpha=True)
+        self.assertEqual(check_image.image_size("webp", data), (640, 480))
+        self.assertTrue(check_image.has_alpha("webp", data))
+        self.assertFalse(check_image.has_alpha("webp", make_webp_vp8l(64, 48, alpha=False)))
 
 
 class CliTests(unittest.TestCase):
@@ -145,6 +167,29 @@ class CliTests(unittest.TestCase):
             rc, rep = run_cli(second, "--rename-to", "deliverable")
             self.assertEqual(rc, 0)
             self.assertEqual(Path(rep["renamed_to"]).name, "deliverable-1.png")
+
+    def test_truncated_or_corrupt_header_fails_without_dimension_flags(self):
+        with tempfile.TemporaryDirectory() as d:
+            jpg = Path(d) / "broken.jpg"
+            jpg.write_bytes(b"\xff\xd8\xff")
+            rc, rep = run_cli(jpg)
+            self.assertEqual(rc, 1)
+            self.assertFalse(rep["ok"])
+            self.assertIn("could not parse pixel dimensions from header", rep["errors"])
+            png = Path(d) / "broken.png"
+            png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 20)
+            rc, rep = run_cli(png)
+            self.assertEqual(rc, 1)
+            self.assertIn("could not parse pixel dimensions from header", rep["errors"])
+
+    def test_valid_image_passes_basic_check_without_flags(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "ok.png"
+            p.write_bytes(make_png(32, 24, 2))
+            rc, rep = run_cli(p)
+            self.assertEqual(rc, 0)
+            self.assertTrue(rep["ok"])
+            self.assertEqual((rep["width"], rep["height"]), (32, 24))
 
     def test_missing_and_empty_files(self):
         with tempfile.TemporaryDirectory() as d:

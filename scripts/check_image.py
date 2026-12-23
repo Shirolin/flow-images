@@ -8,9 +8,11 @@ Verifies, using only the standard library:
 - pixel dimensions parsed from the image header (JPEG SOF / PNG IHDR /
   GIF LSD / WebP VP8X, VP8, VP8L) when --expect-ratio / --min-width /
   --min-height are given
-- optional --expect-alpha: require an alpha channel (PNG color type 4/6,
-  WebP VP8X alpha flag, or a GIF Graphic Control Extension transparent-color
-  flag; JPEG never has alpha)
+- pixel dimensions must parse from the header (truncated/corrupt headers fail
+  even without dimension flags)
+- optional --expect-alpha: require an alpha channel (PNG color type 4/6 or a
+  tRNS chunk, WebP VP8X/VP8L alpha flag, or a GIF Graphic Control Extension
+  transparent-color flag; JPEG never has alpha)
 - optional --rename-to TARGET: rename in place with dedupe (never overwrites:
   appends -1, -2, ...), fixing the extension to match the detected format
 
@@ -96,6 +98,8 @@ def webp_size(data: bytes) -> tuple[int, int] | None:
 
 def image_size(fmt: str, data: bytes) -> tuple[int, int] | None:
     if fmt == "png" and len(data) >= 24:
+        if data[8:12] != b"\x00\x00\x00\x0d" or data[12:16] != b"IHDR":
+            return None
         w, h = struct.unpack(">II", data[16:24])
         return w, h
     if fmt == "gif" and len(data) >= 10:
@@ -154,11 +158,36 @@ def gif_has_transparency(data: bytes) -> bool:
     return False
 
 
+def png_has_trns(data: bytes) -> bool:
+    """True if a tRNS chunk appears before IDAT/IEND."""
+    pos = 8
+    while pos + 8 <= len(data):
+        length = int.from_bytes(data[pos : pos + 4], "big")
+        ctype = data[pos + 4 : pos + 8]
+        if ctype == b"tRNS":
+            return True
+        if ctype in (b"IDAT", b"IEND"):
+            return False
+        pos += 12 + length
+    return False
+
+
 def has_alpha(fmt: str, data: bytes) -> bool | None:
     if fmt == "png" and len(data) >= 26:
-        return data[25] in (4, 6)  # IHDR color type: 4=gray+alpha, 6=RGBA
-    if fmt == "webp" and data[12:16] == b"VP8X" and len(data) >= 21:
-        return bool(data[20] & 0x10)  # VP8X feature flags: alpha bit
+        color_type = data[25]  # IHDR color type: 4=gray+alpha, 6=RGBA
+        if color_type in (4, 6):
+            return True
+        if color_type in (0, 2, 3):
+            return png_has_trns(data)
+        return False
+    if fmt == "webp" and len(data) >= 21:
+        chunk = data[12:16]
+        if chunk == b"VP8X":
+            return bool(data[20] & 0x10)  # VP8X feature flags: alpha bit
+        if chunk == b"VP8L" and len(data) >= 25:
+            bits = int.from_bytes(data[21:25], "little")
+            return bool((bits >> 28) & 1)  # VP8L header alpha_is_used
+        return False
     if fmt == "gif":
         return gif_has_transparency(data)
     if fmt == "jpeg":
@@ -227,9 +256,8 @@ def main(argv: list[str]) -> int:
             report["errors"].append("expected alpha channel, none present (transparent output required)")
         size = image_size(fmt, data)
         report["width"], report["height"] = size if size else (None, None)
-        if size is None:
-            if args.expect_ratio or args.min_width or args.min_height:
-                report["errors"].append("could not parse pixel dimensions from header")
+        if size is None or size[0] <= 0 or size[1] <= 0:
+            report["errors"].append("could not parse pixel dimensions from header")
         else:
             w, h = size
             if args.expect_ratio:

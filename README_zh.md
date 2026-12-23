@@ -2,6 +2,10 @@
 
 简体中文 | [English](README.md)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Tests](https://github.com/Shirolin/flow-images/actions/workflows/tests.yml/badge.svg)](https://github.com/Shirolin/flow-images/actions/workflows/tests.yml)
+
 一个 **Agent Skill**：通过驱动用户已登录的浏览器，在 **Google Flow**（[labs.google/flow](https://labs.google/flow) → `flow.google.com`）里生成静态图 —— 标准模式提示词（Nano Banana 3）、逐图可核查清单 QA、原始大小（原生 2K）下载，以及确定性的本地校验。
 
 结构参考 [`flowmusic-sfx-scoring`](https://github.com/Shirolin/flowmusic-sfx-scoring)；**不使用** Flow 图片 API。
@@ -53,7 +57,7 @@ python scripts/check_image.py assets/sample-teapot-2k.jpg --expect-ratio 1:1 --m
 - **浏览器工具兼容**：优先 `ego-browser`（复用已登录会话，支持 `handOff`、下载捕获与 `saveAs`）；不可用时 Playwright、Chrome DevTools 等其他浏览器工具或用户手动操作也能走通流程。
 - **截图稳定化**：Flow 页在主导航未提交期间 `Page.captureScreenshot` 多次超时；`screenshotStable()` 先等 `load`/`readyState complete`，最多重试 3 次并退避，仍失败则改用 DOM 快照＋落盘文件判读。
 - **慢速下载处理**：下载菜单里的「原始大小」会在服务端按 2K 重新出图（分钟级、时长不定）——分段等待（`POLL_MS` 默认 20 秒、`MAX_WAIT_MS` 默认 600 秒，按次写临时脚本时放在脚本顶部），期间不重复点击菜单、不提前结束脚本（ego-browser 等工具会在脚本结束时清理临时下载文件）。
-- **确定性本地校验（[`scripts/check_image.py`](scripts/check_image.py)）**：仅用 Python 标准库；按魔数判断格式（不看文件名）、读取头部尺寸，支持 `--expect-ratio` / `--min-width` / `--min-height`、`--expect-alpha`（要求真实 alpha 通道：PNG color type 4/6、WebP VP8X alpha 标志、GIF 图形控制扩展（GCE）透明标志）以及 `--rename-to` 去重改名。直出透明图必须落盘校验，不凭页面预览判断。
+- **确定性本地校验（[`scripts/check_image.py`](scripts/check_image.py)）**：仅用 Python 标准库；按魔数判断格式（不看文件名）、要求头部尺寸可解析且为正数（截断/损坏文件即使不传尺寸参数也判失败），支持 `--expect-ratio` / `--min-width` / `--min-height`、`--expect-alpha`（要求真实 alpha 通道：PNG color type 4/6 或 tRNS、WebP VP8X/VP8L alpha 标志、GIF 图形控制扩展（GCE）透明标志）以及 `--rename-to` 去重改名。直出透明图必须落盘校验，不凭页面预览判断。
 - **已同步 2026-12-23 新 UI 与官方文档**：适配改版首页、Agent 默认状态、三个设置入口（提示框 `设置触发器` / Agent `智能体设置` / 项目 `设置`）、最新限额表、仅记载 Extract 的透明路径、退役的 Nano Banana Pro，以及 Flow Tools 消耗积分的警示。
 
 ## 工作流程
@@ -105,10 +109,14 @@ flow-images/
 │   └── test_check_image.py       # 校验脚本的 unittest 测试（头部解析 + CLI）
 ├── evals/
 │   └── evals.json                # 触发与任务评估用例
+├── .github/
+│   └── workflows/
+│       └── tests.yml             # CI：Python 3.10–3.13 跑 unittest
 ├── README.md                     # English README
 ├── README_zh.md                  # 简体中文 README
 ├── CONTRIBUTING.md               # 贡献指南
 ├── LICENSE                       # MIT
+├── .gitattributes                # 统一 LF；图片保持二进制
 └── .gitignore
 ```
 
@@ -134,7 +142,7 @@ python scripts/check_image.py out/raw.jpg --rename-to teapot-2k
 | `--expect-alpha` | 要求 alpha 通道；JPEG 必然失败 |
 | `--rename-to NAME` | 改名为指定基名（去重，扩展名以检测格式为准） |
 
-退出码 `0` 表示所有要求的检查均通过。JSON 包含 `ok`、`errors`、`bytes`、`format`、`extension`、`alpha`、`width`、`height`。
+退出码 `0` 表示所有要求的检查均通过。JSON 包含 `ok`、`errors`、`bytes`、`format`、`extension`、`alpha`、`width`、`height`（`path` 使用宿主机路径分隔符）。
 
 ## 限额、积分与水印
 

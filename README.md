@@ -2,6 +2,10 @@
 
 [简体中文](README_zh.md) | English
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Tests](https://github.com/Shirolin/flow-images/actions/workflows/tests.yml/badge.svg)](https://github.com/Shirolin/flow-images/actions/workflows/tests.yml)
+
 An **Agent Skill** for generating still images with **Google Flow** ([labs.google/flow](https://labs.google/flow) → `flow.google.com`) by driving the user's authenticated browser — standard-mode prompting with Nano Banana 3, a per-image checklist QA pass, original-size (native 2K) download, and deterministic local verification.
 
 Structurally modeled on [`flowmusic-sfx-scoring`](https://github.com/Shirolin/flowmusic-sfx-scoring). This skill does **not** use the Flow image API.
@@ -53,7 +57,7 @@ Do **not** use for video generation, Flow Music, or API/Playwright-based image g
 - **Browser-tool agnostic**: prefers `ego-browser` (reuses the logged-in session, provides `handOff`, download capture and `saveAs`), but any browser automation tool (Playwright, Chrome DevTools) or manual steps in the user's browser work too.
 - **Screenshot stability helper**: Flow pages repeatedly timed out on `Page.captureScreenshot` while main-frame navigation was not yet committed; `screenshotStable()` waits for load/`readyState complete` and retries at most 3 times with backoff, then falls back to DOM snapshots + the downloaded file.
 - **Slow-download handling**: 「原始大小」 re-renders at 2K server-side (minutes, unbounded) — segmented waiting (`POLL_MS` default 20 s, `MAX_WAIT_MS` default 600 s, both defined at the top of your per-run script), never re-clicking the menu, never exiting the script early (ego-browser and similar tools clean their temp download at script end).
-- **Deterministic image check ([`scripts/check_image.py`](scripts/check_image.py))**: stdlib-only; detects format from magic bytes (not the filename), reads header dimensions, supports `--expect-ratio` / `--min-width` / `--min-height`, `--expect-alpha` requiring a real alpha channel (PNG color type 4/6, WebP VP8X alpha flag, GIF Graphic Control Extension transparency flag), and `--rename-to` for deduplicated renaming. Direct transparent output must be verified on disk, never judged from the page preview.
+- **Deterministic image check ([`scripts/check_image.py`](scripts/check_image.py))**: stdlib-only; detects format from magic bytes (not the filename), requires parsable positive header dimensions (truncated/corrupt files fail even without dimension flags), supports `--expect-ratio` / `--min-width` / `--min-height`, `--expect-alpha` requiring a real alpha channel (PNG color type 4/6 or tRNS, WebP VP8X/VP8L alpha flag, GIF Graphic Control Extension transparency flag), and `--rename-to` for deduplicated renaming. Direct transparent output must be verified on disk, never judged from the page preview.
 - **2026-12-23 UI & official-doc sync**: handles the new homepage, Agent mode default, three separate settings entries (prompt 设置触发器 / Agent 智能体设置 / project 设置), current quota table, Extract-only transparent paths, retired Nano Banana Pro, and Flow Tools credit warning.
 
 ## Workflow
@@ -105,10 +109,14 @@ flow-images/
 │   └── test_check_image.py       # unittest suite for the checker (header parsing + CLI)
 ├── evals/
 │   └── evals.json                # Trigger and task evaluation cases
+├── .github/
+│   └── workflows/
+│       └── tests.yml             # CI: unittest on Python 3.10–3.13
 ├── README.md                     # English README
 ├── README_zh.md                  # 简体中文 README
 ├── CONTRIBUTING.md               # Contribution guidelines
 ├── LICENSE                       # MIT
+├── .gitattributes                # LF line endings; binary images untouched
 └── .gitignore
 ```
 
@@ -134,7 +142,7 @@ python scripts/check_image.py out/raw.jpg --rename-to teapot-2k
 | `--expect-alpha` | Require an alpha channel; JPEG always fails |
 | `--rename-to NAME` | Rename to this basename (deduplicated, extension fixed to detected format) |
 
-Exit code `0` means all requested checks passed. The JSON reports `ok`, `errors`, `bytes`, `format`, `extension`, `alpha`, `width`, and `height`.
+Exit code `0` means all requested checks passed. The JSON reports `ok`, `errors`, `bytes`, `format`, `extension`, `alpha`, `width`, and `height` (`path` uses the host OS separator).
 
 ## Quotas, Credits & Watermark
 

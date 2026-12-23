@@ -4,7 +4,7 @@ description: "Generate still images with Google Flow (labs.google/flow) image mo
 compatibility: Requires browser access with an authenticated Google Flow session (18+, supported region; ego-browser preferred, but any browser tool or manual browser operation also works), Python 3.10+ for the local image checker.
 metadata:
   author: flow-images
-  version: "1.4.1"
+  version: "1.4.2"
 ---
 
 # Google Flow 生图（浏览器）
@@ -55,8 +55,8 @@ metadata:
 - **标准模式优先（先关 Agent）**：新项目默认开「Flow 智能体」（实测 2026-12-23），Agent 模式自动选模、可批量变体、有每日 query 限额；先点它关闭，才会出现「设置触发器」和「您希望创作什么？」。齿轮「智能体设置」只开 Agent 行为/默认设置/记忆面板，不是生成设置。
 - **语言与入口**：`labs.google/flow` 实测重定向到 `flow.google.com`，界面语言随账号（实测中文）。按可访问名称/语义定位控件，不硬编码 CSS 选择器，不假设英文文案。
 - **下载是 blob、格式看字节**：下载事件的建议文件名可能与目标扩展名不一致（实测建议名 `.jpg`、原生 2K 实测 2048×2048 JPEG）。落盘后用 `check_image.py` 以魔数定格式，扩展名与字节不符就以字节为准改名。
-- **透明底须验真 alpha**：页内预览会把透明区伪装成白底/棋盘格，不能凭预览判断，落盘后用 `check_image.py --expect-alpha` 验 alpha 通道（PNG color type 4/6 等），无 alpha 或格式为 JPEG 即判不通过。官文现仅记载 NB3 的 Extract 路径：详情页 Extract → Remove background（原位透明）或 Extract（全画布透明 PNG）；两者立即执行、不参与多选批量，且计入 NB3 当日限额（即使提示框选了别的模型）。提示词 `transparent background` 直出属此前实测、非当前官文记载，试了仍须落盘验真，无 alpha 就回退 Extract。
+- **透明底须验真 alpha**：页内预览会把透明区伪装成白底/棋盘格，不能凭预览判断，落盘后用 `check_image.py --expect-alpha` 验 alpha 通道（PNG 4/6 或 tRNS、WebP VP8X/VP8L、GIF GCE），无 alpha 或格式为 JPEG 即判不通过。官文现仅记载 NB3 的 Extract 路径：详情页 Extract → Remove background（原位透明）或 Extract（全画布透明 PNG）；两者立即执行、不参与多选批量，且计入 NB3 当日限额（即使提示框选了别的模型）。提示词 `transparent background` 直出属此前实测、非当前官文记载，试了仍须落盘验真，无 alpha 就回退 Extract。
 - **水印**：输出带 SynthID 隐形水印；可见水印开关在头像下拉菜单「Visible watermarking」（官文），印度/韩国/越南的非 Ultra 20x 用户强制显示。交付需要无可见水印时先确认，不要事后承诺。
 - **「工具 / Flow Tools」不是生图入口**：Tools（Image Extract 分 6 层透明 PNG、SVG Editor 等）仅 Plus/Pro/Ultra 可用（Image Extract 30/天、SVG Editor 15/天；Ultra 120/60），官文写明经 Tools 生成的媒体会消耗 Flow 积分并可能出现警示横幅；标准生图面板必须是 0 点数，不要从工具入口生成。
 - **三个设置入口别混**：`设置触发器` 胶囊（标准模式生图设置，看 0 点数）、`智能体设置` 齿轮（仅 Agent 模式出现，Agent 行为/默认设置/记忆）、顶部工具栏 `设置`（项目视图 Grid/Batch、tile details、Clear prompt on submit 等）。
-- **局部修改走「选择」工具，新版本原图单独取**：详情页点左侧「选择」→ 点画布上目标对象段 → 底部输入一句短提示 → 按 Enter 提交（点箭头按钮无效）→ 等「应用 N 项更改」出现后点应用，回项目页确认新版本（V2 徽章、新 data-media-id）。项目页/tile 下载可能给旧版，新版本原图要从新版本 edit 页的 `/asb/` 资源取。流程与取图代码见 [`references/flow-images.md`](references/flow-images.md#编辑详情页工具)。
+- **局部修改走「选择」工具，新版本原图单独取**：详情页点左侧「选择」→ 点画布上目标对象段 → 底部输入一句短提示 → 按 Enter 提交（点箭头按钮无效）→ 等「应用 N 项更改」出现后点应用，回项目页确认新版本（V2 徽章、新 data-media-id）。项目页/tile 下载可能给旧版，新版本原图要从新版本 edit 页的 `/asb/` 资源取。流程与取图代码见 [`references/flow-images.md`](references/flow-images.md)。
