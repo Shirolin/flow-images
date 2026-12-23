@@ -1,20 +1,68 @@
 # Flow Images
 
-[简体中文](README.md) | English
+[简体中文](README_zh.md) | English
 
-An **Agent Skill** for generating still images with **Google Flow** ([labs.google/flow](https://labs.google/flow) → `flow.google.com`) by driving the user's authenticated browser — standard-mode prompting with Nano Banana 3, a per-image checklist QA pass, original-size (native 2K) download, and deterministic local verification. Structurally modeled on [`flowmusic-sfx-scoring`](https://github.com/Shirolin/flowmusic-sfx-scoring); does **not** use the Flow image API.
+An **Agent Skill** for generating still images with **Google Flow** ([labs.google/flow](https://labs.google/flow) → `flow.google.com`) by driving the user's authenticated browser — standard-mode prompting with Nano Banana 3, a per-image checklist QA pass, original-size (native 2K) download, and deterministic local verification.
+
+Structurally modeled on [`flowmusic-sfx-scoring`](https://github.com/Shirolin/flowmusic-sfx-scoring). This skill does **not** use the Flow image API.
+
+## Sample Output
+
+<img src="assets/sample-teapot-2k.jpg" alt="White ceramic teapot on a light oak table with exactly three oranges" width="480">
+
+Generated on 2026-12-23 through the standard Flow prompt box:
+
+| Setting | Value |
+| --- | --- |
+| Model | Nano Banana 3 |
+| Mode | Standard prompt box (Flow 智能体 off) |
+| Aspect ratio | 1:1 |
+| Resolution | 2K native |
+| Thinking level | 高 (High) |
+| Output count | x1 |
+| Credits shown | 0 |
+| Downloaded file | `2048×2048` JPEG, 1,969,392 bytes |
+| Checker result | `ok: true`, `format: "jpeg"`, `alpha: false` |
+
+Prompt:
+
+```text
+A minimalist studio product photo of a white ceramic teapot on a light oak table, with exactly three oranges beside the teapot on its right, soft window light from the left, plain warm off-white background, natural shadows, no text, no people, no logos.
+```
+
+Verification (from this repository root):
+
+```bash
+python scripts/check_image.py assets/sample-teapot-2k.jpg --expect-ratio 1:1 --min-width 1024
+```
+
+```json
+{"path": "assets\\sample-teapot-2k.jpg", "ok": true, "errors": [], "bytes": 1969392, "format": "jpeg", "extension": ".jpg", "alpha": false, "width": 2048, "height": 2048}
+```
 
 ## Purpose
 
-Use when you need product shots, illustrations, or reference images generated in Google Flow and saved as verified local files. Do NOT use for video generation, Flow Music, or API/Playwright-based image generation.
+Use when you need product shots, illustrations, or reference images generated in Google Flow and saved as verified local files.
+
+Do **not** use for video generation, Flow Music, or API/Playwright-based image generation.
 
 ## Features
 
-- **Agent-driven browser flow (`SKILL.md` + `references/flow-images.md`)**: demand checklist → project/settings check → generate → visual judgement → download & verify. New projects open with Flow 智能体 (Agent) on; the skill turns it off so the standard prompt box and 设置触发器 appear. Login/CAPTCHA walls hand control back to the user; nothing bypasses them.
-- **Fixed generation defaults**: Nano Banana 3 only (no auto-downgrade when the daily quota runs out), 1:1 aspect ratio (change only when explicitly requested), thinking level 「高」, output count `COUNT` configurable (default x2 — generate several, keep the best), 2K native for deliverables / 1K for drafts, image mode confirmed at **0 credits** before generating.
-- **Screenshot stability helper**: Flow pages repeatedly timed out on `Page.captureScreenshot` (main-frame navigation not yet committed); `screenshotStable()` waits for load/`readyState complete` and retries at most 3 times with backoff, then falls back to DOM snapshots + the downloaded file.
+- **Agent-driven browser flow ([`SKILL.md`](SKILL.md) + [`references/flow-images.md`](references/flow-images.md))**: demand checklist → project/settings check → generate → visual judgement → download & verify. New projects may open with Flow 智能体 (Agent) on; the skill turns it off first so the standard prompt box and 「设置触发器」 appear. Login/CAPTCHA walls hand control back to the user — nothing bypasses them.
+- **Fixed generation defaults**: Nano Banana 3 only (no auto-downgrade when the daily quota runs out), 1:1 aspect ratio (changed only when explicitly requested), thinking level 「高」, configurable output count (default `x2`, one run generates multiple variants to pick the best), 2K native for deliverables / 1K for drafts, image mode confirmed at **0 credits** before generating.
+- **Browser-tool agnostic**: prefers `ego-browser` (reuses the logged-in session, provides `handOff`, download capture and `saveAs`), but any browser automation tool (Playwright, Chrome DevTools) or manual steps in the user's browser work too.
+- **Screenshot stability helper**: Flow pages repeatedly timed out on `Page.captureScreenshot` while main-frame navigation was not yet committed; `screenshotStable()` waits for load/`readyState complete` and retries at most 3 times with backoff, then falls back to DOM snapshots + the downloaded file.
 - **Slow-download handling**: 「原始大小」 re-renders at 2K server-side (minutes, unbounded) — segmented waiting (`POLL_MS` default 20 s, `MAX_WAIT_MS` default 600 s, both script-top constants), never re-clicking the menu, never exiting the script early (ego-browser and similar tools clean their temp download at script end).
-- **Deterministic image check (`scripts/check_image.py`)**: stdlib-only; format from magic bytes (not filename), header dimensions, `--expect-ratio` / `--min-width`, and `--expect-alpha` requiring a real alpha channel (PNG color type 4/6, WebP VP8X alpha flag, GIF transparent-color flag) — direct transparent output must be verified on disk, never judged from the page preview.
+- **Deterministic image check ([`scripts/check_image.py`](scripts/check_image.py))**: stdlib-only; detects format from magic bytes (not the filename), reads header dimensions, supports `--expect-ratio` / `--min-width` / `--min-height`, `--expect-alpha` requiring a real alpha channel (PNG color type 4/6, WebP VP8X alpha flag, GIF transparent-color flag), and `--rename-to` for deduplicated renaming. Direct transparent output must be verified on disk, never judged from the page preview.
+- **2026-12-23 UI & official-doc sync**: handles the new homepage, Agent mode default, three separate settings entries (prompt 设置触发器 / Agent 智能体设置 / project 设置), current quota table, Extract-only transparent paths, retired Nano Banana Pro, and Flow Tools credit warning.
+
+## Workflow
+
+1. **Define a checkable requirement checklist** — subject, composition, aspect ratio, text spelling (or "no text"), exact object counts, forbidden elements; add "transparent background" if needed (must be verified later with `--expect-alpha`).
+2. **Create a project and verify generation settings** — turn Flow 智能体 off, open 「设置触发器」, confirm Image mode / Nano Banana 3 / ratio / resolution / output count and the 「生成将消耗 0 个点数」 indicator.
+3. **Submit the prompt** — include counts, spellings and forbidden elements in the prompt itself (e.g. `exactly three oranges`, `no text, no people`), then wait for the generated tile.
+4. **Judge by looking at the image** — select the best variant first, open the edit detail page, and verify each checklist item against the downloaded file; regenerate with an adjusted prompt if it fails.
+5. **Download and verify locally** — pick 「原始大小」 (native 2K) in the download menu, never the 4K/8K upscale links; wait in segments; then run `scripts/check_image.py`.
 
 ## Requirements
 
@@ -22,29 +70,89 @@ Use when you need product shots, illustrations, or reference images generated in
 - Browser automation: `ego-browser` preferred (logged-in session reuse, download capture, `handOff`); any other browser tool (Playwright, Chrome DevTools) works, and steps can be completed manually in the user's browser
 - Python 3.10+ for `scripts/check_image.py` (standard library only)
 
+## Installation
+
+### As an Agent Skill
+
+Copy or symlink this repository into your agent's skills directory, for example `~/.claude/skills/flow-images` or your project's `.agents/skills/flow-images`. The agent discovers `SKILL.md`, `references/`, and `scripts/check_image.py` automatically.
+
+### Via magpie
+
+Install `Shirolin/flow-images` (path `.`) from magpie's Library. The library source entry is:
+
+```json
+{"kind": "github", "repo": "Shirolin/flow-images", "path": "."}
+```
+
+After updating the repository, managed installs can pull the new version with:
+
+```bash
+magpie library skill update flow-images
+```
+
 ## Repository Structure
 
 ```text
 flow-images/
-├── LICENSE                       # MIT
 ├── SKILL.md                      # Agent Skill definition & 5-step workflow
 ├── references/
 │   └── flow-images.md            # Field-tested browser steps, screenshotStable(), download waiting, official-doc summary, quotas/credits
-└── scripts/
-    └── check_image.py            # Local image verification (format/size/alpha, deduped rename)
+├── scripts/
+│   └── check_image.py            # Local image verification (format/size/alpha, deduped rename)
+├── assets/
+│   └── sample-teapot-2k.jpg      # Verified sample output (Nano Banana 3, 1:1, 2K native)
+├── README.md                     # English README
+├── README_zh.md                  # 简体中文 README
+├── LICENSE                       # MIT
+└── .gitignore
 ```
 
-## Source & Installation (magpie)
+## Using the Checker CLI
 
-- **Source of truth**: this repository — local `D:\Project\my-agent-skills\flow-images\`, GitHub [`Shirolin/flow-images`](https://github.com/Shirolin/flow-images). Edit here, commit, and push; never hand-edit installed copies.
-- **Installed via magpie** as a global skill: library copy at `~/.config/magpie/library/skills/flow-images/` (cloned from this repo), registry entry in `~/.config/magpie/library.json` with `source: {"kind":"github","repo":"Shirolin/flow-images","path":"."}` and 13 agents (`agy, alma, antigravity, claude, claude-desktop, claude@wsl:Ubuntu, codex, codex@wsl:Ubuntu, cursor, dsh, omp, omp@wsl:Ubuntu, opencode, pi`); discovery symlink `~/.claude/skills/magpie-skills/.skills/flow-images` and the `commands/flow-images.md` entry shell are written by `magpie library sync` — do not edit them by hand.
-- **Update**: after pushing here, run `magpie library skill update flow-images` to pull the library copy from GitHub.
+`scripts/check_image.py` verifies a downloaded file deterministically and prints a single JSON object.
 
-## Notes on quotas & credits (official docs, 2026-12-10)
+```bash
+# Basic 1:1 2K image check
+python scripts/check_image.py out/teapot.jpg --expect-ratio 1:1 --min-width 1024
 
-- Image generation/upscaling currently costs **0 credits**; only video consumes credits (generation starts = deduction, failures/blocks refund within 1 hour) — always confirm the 「0 个点数」 indicator before generating.
-- Image quotas are per-plan, per-model daily (official, 2026-12-23: no-subscription NB3 1K 20/day, native 2K unavailable; Plus/Pro NB3 1K 150/day, 2K 75/day; Ultra NB3 1K 600/day, 2K 300/day; NB2.1 + 2 Lite shared 400/1000/1000; upscales counted separately); the window resets 24 h from first generation and failures don't count. Nano Banana Pro retired 2026-12-22 — this skill does not use it. Flow Tools (Image Extract / SVG Editor) are subscription-only and media generated through Tools consumes credits — not used here.
-- Output carries a SynthID invisible watermark; the visible watermark toggle is under the profile menu (「Visible watermarking」) and is forced in India, South Korea, and Vietnam for non-Ultra 20x users.
+# Transparent deliverable: requires a real alpha channel
+python scripts/check_image.py out/sticker.png --expect-ratio 1:1 --expect-alpha
+
+# Rename to a clean basename (deduplicated, extension fixed to magic-byte format)
+python scripts/check_image.py out/raw.jpg --rename-to teapot-2k
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--expect-ratio 1:1` | Exact reduced aspect ratio |
+| `--min-width N` / `--min-height N` | Minimum pixel dimensions |
+| `--expect-alpha` | Require an alpha channel; JPEG always fails |
+| `--rename-to NAME` | Rename to this basename (deduplicated, extension fixed to detected format) |
+
+Exit code `0` means all requested checks passed. The JSON reports `ok`, `errors`, `bytes`, `format`, `extension`, `alpha`, `width`, and `height`.
+
+## Quotas, Credits & Watermark
+
+Official Google Flow docs, checked 2026-12-23:
+
+| Plan | Nano Banana 3 native 1K | Nano Banana 3 native 2K | Nano Banana 2.1 + 2 Lite (shared) |
+| --- | --- | --- | --- |
+| No subscription | 20 / day | Not available | 400 / day |
+| Google AI Plus & Pro | 150 / day | 75 / day | 1,000 / day |
+| Google AI Ultra | 600 / day | 300 / day | 1,000 / day |
+
+- **Credits**: image generation and upscaling currently cost **0 credits**; video consumes credits (deducted at generation start, failed/blocked generations refunded within 1 hour). Always confirm 「生成将消耗 0 个点数」 in the prompt settings before generating.
+- **Upscales**: counted separately — 2K upscale 200 / 500 / 500 per day (no plan / Plus & Pro / Ultra); 4K upscale is Ultra-only (200 / day); 8K upscale is Ultra-only and requires a native 2K source (50 / day). The checker verifies the actual downloaded dimensions.
+- **Reset**: daily limits reset 24 hours after the first generation with that model (or shared pool); failed or safety-blocked generations do not count.
+- **Nano Banana Pro** retired on 2026-12-22 — this skill does not use it.
+- **Flow Tools** (Image Extract / SVG Editor) are subscription-only, have their own daily call quotas, and media generated through Tools consumes Flow credits — this skill does not use them.
+- **Watermark**: outputs carry an invisible SynthID watermark. The visible watermark toggle is under the profile menu (「Visible watermarking」) and is forced in India, South Korea, and Vietnam for non-Ultra 20x users.
+
+## Limitations
+
+- Automatic flows stop at login, account selection, CAPTCHA, or any human-verification wall and hand control back to the user.
+- Flow UI labels vary by account language; the skill locates controls by accessible name/semantics rather than hardcoded selectors, and the documented labels are the Chinese UI observed in testing.
+- The skill never clicks 4K/8K upscale links and never generates in video mode.
 
 ## License
 
