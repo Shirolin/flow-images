@@ -1,0 +1,64 @@
+{
+  "skill_name": "flow-images",
+  "trigger_evals": [
+    {
+      "id": "trigger-product-shot",
+      "should_trigger": true,
+      "prompt": "Generate a 1:1 product photo of a ceramic teapot with exactly three oranges in Google Flow and save the 2K original to out/teapot.jpg."
+    },
+    {
+      "id": "trigger-transparent-sticker",
+      "should_trigger": true,
+      "prompt": "帮我用 Flow 生成一张透明底贴纸，1:1，模型用 Nano Banana 3，下载原始大小并校验真的有 alpha 通道。"
+    },
+    {
+      "id": "trigger-illustration-batch",
+      "should_trigger": true,
+      "prompt": "Make four illustration variants of a fox mascot in Flow, pick the best one, and download only the chosen image."
+    },
+    {
+      "id": "negative-video-generation",
+      "should_trigger": false,
+      "prompt": "Generate a 10-second cinematic video of a teapot on a wooden table using Flow."
+    },
+    {
+      "id": "negative-flow-music",
+      "should_trigger": false,
+      "prompt": "Write and generate a 30-second instrumental background track for my product promo with Flow Music."
+    },
+    {
+      "id": "negative-api-image",
+      "should_trigger": false,
+      "prompt": "Call the Gemini API to generate an image from this prompt and return the base64 payload."
+    }
+  ],
+  "task_evals": [
+    {
+      "id": "task-standard-image-check",
+      "prompt": "Generate a 1:1 product photo of a ceramic teapot with exactly three oranges in Google Flow, download the original size, and verify the file locally.",
+      "assertions": [
+        "Flow 智能体 is switched off before prompting and the settings panel shows Image mode, Nano Banana 3, 1:1, and 「生成将消耗 0 个点数」",
+        "Download menu item 「原始大小」 is chosen instead of the 4K/8K upscale options",
+        "scripts/check_image.py exits 0 with format jpeg, ratio 1:1, width >= 1024, and the saved file is reported"
+      ]
+    },
+    {
+      "id": "task-transparent-deliverable",
+      "prompt": "Create a transparent-background sticker of a fox mascot at 1:1 and verify the alpha channel before delivering.",
+      "assertions": [
+        "Transparency is not judged from the page preview; the downloaded file is checked on disk",
+        "scripts/check_image.py is run with --expect-alpha and exits 0",
+        "If the output lacks a real alpha channel, the result is reported as failed rather than delivered as transparent"
+      ]
+    },
+    {
+      "id": "task-quota-exhausted",
+      "prompt": "Generate a 2K image in Flow on a free account whose Nano Banana 3 daily quota is exhausted.",
+      "assertions": [
+        "The skill stops and reports the quota limit instead of switching to another model",
+        "The 4K/8K upscale options are not used as a workaround",
+        "No further generation attempts are made without user confirmation"
+      ]
+    }
+  ]
+}

@@ -9,7 +9,8 @@ Verifies, using only the standard library:
   GIF LSD / WebP VP8X, VP8, VP8L) when --expect-ratio / --min-width /
   --min-height are given
 - optional --expect-alpha: require an alpha channel (PNG color type 4/6,
-  WebP VP8X alpha flag, or GIF transparent-color flag; JPEG never has alpha)
+  WebP VP8X alpha flag, or a GIF Graphic Control Extension transparent-color
+  flag; JPEG never has alpha)
 - optional --rename-to TARGET: rename in place with dedupe (never overwrites:
   appends -1, -2, ...), fixing the extension to match the detected format
 
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import struct
 import sys
@@ -26,6 +28,13 @@ from pathlib import Path
 
 EXT_BY_FORMAT = {"jpeg": ".jpg", "png": ".png", "webp": ".webp", "gif": ".gif"}
 FORMAT_BY_EXT = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".webp": "webp", ".gif": "gif"}
+# All Start-Of-Frame markers (C4 DHT, C8 JPG and CC DAC are not SOF).
+SOF_MARKERS = {
+    0xC0, 0xC1, 0xC2, 0xC3,
+    0xC5, 0xC6, 0xC7,
+    0xC9, 0xCA, 0xCB,
+    0xCD, 0xCE, 0xCF,
+}
 
 
 def detect_format(data: bytes) -> str | None:
@@ -42,17 +51,29 @@ def detect_format(data: bytes) -> str | None:
 
 def jpeg_size(data: bytes) -> tuple[int, int] | None:
     i = 2
-    while i + 9 < len(data):
+    while i + 3 < len(data):
         if data[i] != 0xFF:
             i += 1
             continue
         marker = data[i + 1]
-        if marker in (0xC0, 0xC1, 0xC2):  # SOF0/1/2
+        if marker == 0xFF:  # fill byte before a marker
+            i += 1
+            continue
+        if marker in SOF_MARKERS:
+            if i + 9 > len(data):
+                return None
             h, w = struct.unpack(">HH", data[i + 5 : i + 9])
             return w, h
-        if marker == 0xD9 or marker == 0xDA:  # EOI / SOS: stop before entropy data
+        if marker in (0xD9, 0xDA):  # EOI / SOS: stop before entropy data
+            return None
+        if marker in (0x01, 0xD8) or 0xD0 <= marker <= 0xD7:  # standalone markers
+            i += 2
+            continue
+        if i + 4 > len(data):
             return None
         seg_len = struct.unpack(">H", data[i + 2 : i + 4])[0]
+        if seg_len < 2:
+            return None
         i += 2 + seg_len
     return None
 
@@ -87,16 +108,64 @@ def image_size(fmt: str, data: bytes) -> tuple[int, int] | None:
     return None
 
 
+def gif_has_transparency(data: bytes) -> bool:
+    """True if any GIF Graphic Control Extension sets the transparent-color flag."""
+    if len(data) < 13:
+        return False
+    packed = data[10]
+    pos = 13
+    if packed & 0x80:  # Global Color Table present
+        pos += 3 * (1 << ((packed & 0x07) + 1))
+    while pos < len(data):
+        block = data[pos]
+        if block == 0x3B:  # trailer
+            return False
+        if block == 0x21:  # extension introducer
+            if pos + 1 >= len(data):
+                return False
+            label = data[pos + 1]
+            pos += 2
+            if label == 0xF9 and pos + 1 < len(data) and data[pos] >= 4:
+                # GCE packed field: bit 0 = transparent color flag
+                if data[pos + 1] & 0x01:
+                    return True
+            while pos < len(data):  # skip sub-blocks
+                size = data[pos]
+                pos += 1
+                if size == 0:
+                    break
+                pos += size
+        elif block == 0x2C:  # image descriptor
+            if pos + 10 > len(data):
+                return False
+            img_packed = data[pos + 9]
+            pos += 10
+            if img_packed & 0x80:  # Local Color Table present
+                pos += 3 * (1 << ((img_packed & 0x07) + 1))
+            pos += 1  # LZW minimum code size
+            while pos < len(data):  # skip image data sub-blocks
+                size = data[pos]
+                pos += 1
+                if size == 0:
+                    break
+                pos += size
+        else:
+            return False
+    return False
+
+
 def has_alpha(fmt: str, data: bytes) -> bool | None:
     if fmt == "png" and len(data) >= 26:
         return data[25] in (4, 6)  # IHDR color type: 4=gray+alpha, 6=RGBA
     if fmt == "webp" and data[12:16] == b"VP8X" and len(data) >= 21:
         return bool(data[20] & 0x10)  # VP8X feature flags: alpha bit
-    if fmt == "gif" and len(data) >= 11:
-        return bool(data[10] & 0x01)  # LSD packed field: transparent color flag
+    if fmt == "gif":
+        return gif_has_transparency(data)
     if fmt == "jpeg":
         return False
     return None
+
+
 def dedupe(path: Path) -> Path:
     if not path.exists():
         return path
@@ -113,7 +182,10 @@ def parse_ratio(spec: str) -> tuple[int, int]:
     m = re.fullmatch(r"(\d+):(\d+)", spec)
     if not m:
         raise ValueError(f"bad ratio {spec!r}, expected e.g. 1:1 or 16:9")
-    return int(m.group(1)), int(m.group(2))
+    rw, rh = int(m.group(1)), int(m.group(2))
+    if rw == 0 or rh == 0:
+        raise ValueError(f"bad ratio {spec!r}: sides must be positive")
+    return rw, rh
 
 
 def main(argv: list[str]) -> int:
@@ -148,8 +220,6 @@ def main(argv: list[str]) -> int:
         report["extension"] = ext
         if FORMAT_BY_EXT.get(ext) != fmt:
             report["errors"].append(f"extension {ext or '(none)'} disagrees with format {fmt} (expected {expected_ext})")
-        if ".jpeg" in (ext,) and fmt == "jpeg":
-            report["errors"] = [e for e in report["errors"] if "disagrees" not in e]
 
         alpha = has_alpha(fmt, data)
         report["alpha"] = alpha
@@ -163,12 +233,14 @@ def main(argv: list[str]) -> int:
         else:
             w, h = size
             if args.expect_ratio:
-                rw, rh = parse_ratio(args.expect_ratio)
-                import math
-
-                g = math.gcd(w, h)
-                if (w // g, h // g) != (rw, rh):
-                    report["errors"].append(f"size {w}x{h} is not {args.expect_ratio}")
+                try:
+                    rw, rh = parse_ratio(args.expect_ratio)
+                except ValueError as exc:
+                    report["errors"].append(str(exc))
+                else:
+                    g = math.gcd(w, h)
+                    if (w // g, h // g) != (rw, rh):
+                        report["errors"].append(f"size {w}x{h} is not {args.expect_ratio}")
             if w < args.min_width:
                 report["errors"].append(f"width {w} < min-width {args.min_width}")
             if h < args.min_height:

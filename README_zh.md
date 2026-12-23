@@ -52,8 +52,8 @@ python scripts/check_image.py assets/sample-teapot-2k.jpg --expect-ratio 1:1 --m
 - **固定生成口径**：只用 Nano Banana 3（当日限额耗尽即停手报告，不自动降级其他模型）；宽高比默认 1:1（仅用户明确指定时才改）；思考等级统一「高」；输出数量可配置（默认 x2，一次多张挑最好）；成片 2K 原生、草稿可用 1K；生成前必须确认面板显示「生成将消耗 0 个点数」。
 - **浏览器工具兼容**：优先 `ego-browser`（复用已登录会话，支持 `handOff`、下载捕获与 `saveAs`）；不可用时 Playwright、Chrome DevTools 等其他浏览器工具或用户手动操作也能走通流程。
 - **截图稳定化**：Flow 页在主导航未提交期间 `Page.captureScreenshot` 多次超时；`screenshotStable()` 先等 `load`/`readyState complete`，最多重试 3 次并退避，仍失败则改用 DOM 快照＋落盘文件判读。
-- **慢速下载处理**：下载菜单里的「原始大小」会在服务端按 2K 重新出图（分钟级、时长不定）——分段等待（`POLL_MS` 默认 20 秒、`MAX_WAIT_MS` 默认 600 秒，均为脚本顶部常量），期间不重复点击菜单、不提前结束脚本（ego-browser 等工具会在脚本结束时清理临时下载文件）。
-- **确定性本地校验（[`scripts/check_image.py`](scripts/check_image.py)）**：仅用 Python 标准库；按魔数判断格式（不看文件名）、读取头部尺寸，支持 `--expect-ratio` / `--min-width` / `--min-height`、`--expect-alpha`（要求真实 alpha 通道：PNG color type 4/6、WebP VP8X alpha 标志、GIF 透明色标志）以及 `--rename-to` 去重改名。直出透明图必须落盘校验，不凭页面预览判断。
+- **慢速下载处理**：下载菜单里的「原始大小」会在服务端按 2K 重新出图（分钟级、时长不定）——分段等待（`POLL_MS` 默认 20 秒、`MAX_WAIT_MS` 默认 600 秒，按次写临时脚本时放在脚本顶部），期间不重复点击菜单、不提前结束脚本（ego-browser 等工具会在脚本结束时清理临时下载文件）。
+- **确定性本地校验（[`scripts/check_image.py`](scripts/check_image.py)）**：仅用 Python 标准库；按魔数判断格式（不看文件名）、读取头部尺寸，支持 `--expect-ratio` / `--min-width` / `--min-height`、`--expect-alpha`（要求真实 alpha 通道：PNG color type 4/6、WebP VP8X alpha 标志、GIF 图形控制扩展（GCE）透明标志）以及 `--rename-to` 去重改名。直出透明图必须落盘校验，不凭页面预览判断。
 - **已同步 2026-12-23 新 UI 与官方文档**：适配改版首页、Agent 默认状态、三个设置入口（提示框 `设置触发器` / Agent `智能体设置` / 项目 `设置`）、最新限额表、仅记载 Extract 的透明路径、退役的 Nano Banana Pro，以及 Flow Tools 消耗积分的警示。
 
 ## 工作流程
@@ -101,8 +101,13 @@ flow-images/
 │   └── check_image.py            # 本地图片校验（格式/尺寸/透明通道，去重改名）
 ├── assets/
 │   └── sample-teapot-2k.jpg      # 已校验的生成样例（Nano Banana 3，1:1，2K 原生）
+├── tests/
+│   └── test_check_image.py       # 校验脚本的 unittest 测试（头部解析 + CLI）
+├── evals/
+│   └── evals.json                # 触发与任务评估用例
 ├── README.md                     # English README
 ├── README_zh.md                  # 简体中文 README
+├── CONTRIBUTING.md               # 贡献指南
 ├── LICENSE                       # MIT
 └── .gitignore
 ```
@@ -154,6 +159,18 @@ Google Flow 官方文档，核查日期 2026-12-23：
 - Flow 界面文案随账号语言变化；skill 按可访问名称/语义定位控件，不硬编码 CSS 选择器；文档中的按钮名为测试时观察到的中文界面。
 - 本 skill 不点 4K/8K 升级链接，也不在视频模式下生成。
 
-## License
+## 运行测试
 
-[MIT](LICENSE)
+使用 Python 内置的 `unittest` 运行测试：
+
+```bash
+python -m unittest discover -s tests -q
+```
+
+## 参与贡献
+
+欢迎提交 Issue 或 Pull Request！贡献前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 开源协议
+
+本项目基于 **MIT License** 协议开源，完整条款请见 [LICENSE](LICENSE)。

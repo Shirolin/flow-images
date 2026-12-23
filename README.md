@@ -52,8 +52,8 @@ Do **not** use for video generation, Flow Music, or API/Playwright-based image g
 - **Fixed generation defaults**: Nano Banana 3 only (no auto-downgrade when the daily quota runs out), 1:1 aspect ratio (changed only when explicitly requested), thinking level 「高」, configurable output count (default `x2`, one run generates multiple variants to pick the best), 2K native for deliverables / 1K for drafts, image mode confirmed at **0 credits** before generating.
 - **Browser-tool agnostic**: prefers `ego-browser` (reuses the logged-in session, provides `handOff`, download capture and `saveAs`), but any browser automation tool (Playwright, Chrome DevTools) or manual steps in the user's browser work too.
 - **Screenshot stability helper**: Flow pages repeatedly timed out on `Page.captureScreenshot` while main-frame navigation was not yet committed; `screenshotStable()` waits for load/`readyState complete` and retries at most 3 times with backoff, then falls back to DOM snapshots + the downloaded file.
-- **Slow-download handling**: 「原始大小」 re-renders at 2K server-side (minutes, unbounded) — segmented waiting (`POLL_MS` default 20 s, `MAX_WAIT_MS` default 600 s, both script-top constants), never re-clicking the menu, never exiting the script early (ego-browser and similar tools clean their temp download at script end).
-- **Deterministic image check ([`scripts/check_image.py`](scripts/check_image.py))**: stdlib-only; detects format from magic bytes (not the filename), reads header dimensions, supports `--expect-ratio` / `--min-width` / `--min-height`, `--expect-alpha` requiring a real alpha channel (PNG color type 4/6, WebP VP8X alpha flag, GIF transparent-color flag), and `--rename-to` for deduplicated renaming. Direct transparent output must be verified on disk, never judged from the page preview.
+- **Slow-download handling**: 「原始大小」 re-renders at 2K server-side (minutes, unbounded) — segmented waiting (`POLL_MS` default 20 s, `MAX_WAIT_MS` default 600 s, both defined at the top of your per-run script), never re-clicking the menu, never exiting the script early (ego-browser and similar tools clean their temp download at script end).
+- **Deterministic image check ([`scripts/check_image.py`](scripts/check_image.py))**: stdlib-only; detects format from magic bytes (not the filename), reads header dimensions, supports `--expect-ratio` / `--min-width` / `--min-height`, `--expect-alpha` requiring a real alpha channel (PNG color type 4/6, WebP VP8X alpha flag, GIF Graphic Control Extension transparency flag), and `--rename-to` for deduplicated renaming. Direct transparent output must be verified on disk, never judged from the page preview.
 - **2026-12-23 UI & official-doc sync**: handles the new homepage, Agent mode default, three separate settings entries (prompt 设置触发器 / Agent 智能体设置 / project 设置), current quota table, Extract-only transparent paths, retired Nano Banana Pro, and Flow Tools credit warning.
 
 ## Workflow
@@ -101,8 +101,13 @@ flow-images/
 │   └── check_image.py            # Local image verification (format/size/alpha, deduped rename)
 ├── assets/
 │   └── sample-teapot-2k.jpg      # Verified sample output (Nano Banana 3, 1:1, 2K native)
+├── tests/
+│   └── test_check_image.py       # unittest suite for the checker (header parsing + CLI)
+├── evals/
+│   └── evals.json                # Trigger and task evaluation cases
 ├── README.md                     # English README
 ├── README_zh.md                  # 简体中文 README
+├── CONTRIBUTING.md               # Contribution guidelines
 ├── LICENSE                       # MIT
 └── .gitignore
 ```
@@ -154,6 +159,18 @@ Official Google Flow docs, checked 2026-12-23:
 - Flow UI labels vary by account language; the skill locates controls by accessible name/semantics rather than hardcoded selectors, and the documented labels are the Chinese UI observed in testing.
 - The skill never clicks 4K/8K upscale links and never generates in video mode.
 
+## Testing
+
+Run the test suite with Python's built-in `unittest`:
+
+```bash
+python -m unittest discover -s tests -q
+```
+
+## Contributing
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting a pull request.
+
 ## License
 
-[MIT](LICENSE)
+This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for the full text.

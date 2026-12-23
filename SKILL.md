@@ -4,7 +4,7 @@ description: "Generate still images with Google Flow (labs.google/flow) image mo
 compatibility: Requires browser access with an authenticated Google Flow session (18+, supported region; ego-browser preferred, but any browser tool or manual browser operation also works), Python 3.10+ for the local image checker.
 metadata:
   author: flow-images
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # Google Flow 生图（浏览器）
@@ -22,7 +22,7 @@ metadata:
    - 浏览器工具优先级：优先 `ego-browser`（复用已登录会话、支持 `handOff`/下载捕获）；不可用就换当前环境可用的浏览器工具（Playwright、Chrome DevTools 等），再不行由用户手动操作；流程与判据不变。
    - 新建项目默认开启「Flow 智能体」（实测 2026-12-23）：先在提示框底部关闭该开关，标准模式提示框（「您希望创作什么？」）与「设置触发器」才会出现；齿轮「智能体设置」是 Agent 设置，不是生成设置。
    - 点提示框的「设置触发器」胶囊（显示模型/比例/数量），逐项核对并设置：模式＝图片（不是视频）、模型、宽高比、分辨率（1K/2K）、输出数量；确认面板显示「生成将消耗 0 个点数」。
-   - 设置口径：模型统一 Nano Banana 3（当日限额耗尽停手报告，不自动降级其他模型；NB Pro 已于 2026-12-22 退役，不用）；比例统一默认 1:1（特殊比例仅用户当次明确指定时才改，改档以面板实况为准）；成片用 2K 原生、草稿可用 1K（无订阅账号 NB3 原生 2K 不可用，只能 1K，如实报告，不点 4K/8K 升级项冒充）；思考等级统一选「高」；数量可配置（脚本顶部常量 `COUNT`，面板 x1–x4）：未指定时默认 x2（面板默认，一次多张挑最好），用户指定则按指定；每张都计 NB3 当日限额，批量生成前先确认额度够。细节见 references。
+   - 设置口径：模型统一 Nano Banana 3（当日限额耗尽停手报告，不自动降级其他模型；NB Pro 已于 2026-12-22 退役，不用）；比例统一默认 1:1（特殊比例仅用户当次明确指定时才改，改档以面板实况为准）；成片用 2K 原生、草稿可用 1K（无订阅账号 NB3 原生 2K 不可用，只能 1K，如实报告，不点 4K/8K 升级项冒充）；思考等级统一选「高」；数量可配置（面板 x1–x4；按次写临时脚本时把常量 `COUNT` 放脚本顶部）：未指定时默认 x2（面板默认，一次多张挑最好），用户指定则按指定；每张都计 NB3 当日限额，批量生成前先确认额度够。细节见 references。
    - Completion criterion: 设置面板确认模式为图片、模型/比例/分辨率/数量与清单一致，且积分显示为 0（Flow 智能体已关闭）。
 
 3. **提交生成**
@@ -37,12 +37,11 @@ metadata:
    - Completion criterion: 清单逐条有通过结论；不通过项已改提示词重生或如实报告给用户。
 
 5. **下载与本地校验**
-   - 在编辑详情页点下载按钮，菜单选「原始大小」项（4K/8K 是升级项，不要点）；有下载捕获能力的工具（ego-browser 的 `waitForEvent("download")` + `saveAs`；其他工具用各自 API）先挂起 download 事件再点菜单项，同脚本内 `saveAs` 到目标路径；没有就把这一步交给用户在浏览器里点「原始大小」并告知下载路径；点「原始大小」实际按 2K 重新出图，分钟级耗时、时长不定——分段等待（间隔 `POLL_MS` 默认 20 秒、脚本顶部常量可按次改，回读页面状态，未空闲就继续，总上限默认 10 分钟），期间不重复点击、不提前结束脚本，页面空闲仍无事件才重试 1 次。
-   - 用 [`scripts/check_image.py`](scripts/check_image.py) 验文件：格式魔数与扩展名一致、尺寸与所选比例/分辨率档相符、文件完整非空；需要改名时用脚本的去重命名（不覆盖已有文件）。
-          # 需要透明底时追加 --expect-alpha（无真 alpha 通道判失败）
+   - 在编辑详情页点下载按钮，菜单选「原始大小」项（4K/8K 是升级项，不要点）；有下载捕获能力的工具（ego-browser 的 `waitForEvent("download")` + `saveAs`；其他工具用各自 API）先挂起 download 事件再点菜单项，同脚本内 `saveAs` 到目标路径；没有就把这一步交给用户在浏览器里点「原始大小」并告知下载路径；点「原始大小」实际按 2K 重新出图，分钟级耗时、时长不定——分段等待（间隔默认 20 秒、总上限默认 10 分钟；按次写临时脚本时把常量 `POLL_MS`、`MAX_WAIT_MS` 放脚本顶部，回读页面状态，未空闲就继续），期间不重复点击、不提前结束脚本，页面空闲仍无事件才重试 1 次。
+   - 用 [`scripts/check_image.py`](scripts/check_image.py) 验文件：格式魔数与扩展名一致、尺寸与所选比例/分辨率档相符、文件完整非空；需要改名时用脚本的去重命名（不覆盖已有文件）。例：
      ```bash
      python scripts/check_image.py out/teapot.jpg --expect-ratio 1:1 --min-width 1024
-          # 需要透明底时追加 --expect-alpha（无真 alpha 通道判失败）
+     # 需要透明底时追加 --expect-alpha（无真 alpha 通道判失败）
      ```
    - Completion criterion: `check_image.py` 退出 0，报告格式/尺寸与清单一致，落盘路径可复查。
 
