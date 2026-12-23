@@ -92,7 +92,7 @@ python scripts/check_image.py assets/sample-cat-sticker-2k.png --expect-ratio 1:
 - **浏览器工具兼容**：优先 `ego-browser`（复用已登录会话，支持 `handOff`、下载捕获与 `saveAs`）；不可用时 Playwright、Chrome DevTools 等其他浏览器工具或用户手动操作也能走通流程。
 - **截图稳定化**：Flow 页在主导航未提交期间 `Page.captureScreenshot` 多次超时；`screenshotStable()` 先等 `load`/`readyState complete`，最多重试 3 次并退避，仍失败则改用 DOM 快照＋落盘文件判读。
 - **慢速下载处理**：下载菜单里的「原始大小」会在服务端按 2K 重新出图（分钟级、时长不定）——分段等待（`POLL_MS` 默认 20 秒、`MAX_WAIT_MS` 默认 600 秒，按次写临时脚本时放在脚本顶部），期间不重复点击菜单、不提前结束脚本（ego-browser 等工具会在脚本结束时清理临时下载文件）。
-- **确定性本地校验（[`scripts/check_image.py`](scripts/check_image.py)）**：仅用 Python 标准库；按魔数判断格式（不看文件名）、要求头部尺寸可解析且为正数（截断/损坏文件即使不传尺寸参数也判失败），支持 `--expect-ratio` / `--min-width` / `--min-height`、`--expect-alpha`（要求真实 alpha 通道：PNG color type 4/6 或 tRNS、WebP VP8X/VP8L alpha 标志、GIF 图形控制扩展（GCE）透明标志）以及 `--rename-to` 去重改名。直出透明图必须落盘校验，不凭页面预览判断。
+- **确定性本地校验（[`scripts/check_image.py`](scripts/check_image.py)）**：仅用 Python 标准库；按魔数判断格式（不看文件名）、要求文件结构完整（PNG chunk CRC 校验到 IEND、JPEG 到 EOI、GIF 到 trailer、WebP RIFF/chunk 尺寸吻合）且头部尺寸可解析为正数，支持 `--expect-ratio` / `--min-width` / `--min-height`、`--expect-alpha`（要求真实 alpha 通道：PNG color type 4/6 或 tRNS、WebP VP8X/VP8L alpha 标志、GIF 图形控制扩展（GCE）透明标志）以及 `--rename-to` 去重改名（仅在其它检查通过时执行）。直出透明图必须落盘校验，不凭页面预览判断。
 - **已同步 2026-12-23 新 UI 与官方文档**：适配改版首页、Agent 默认状态、三个设置入口（提示框 `设置触发器` / Agent `智能体设置` / 项目 `设置`）、最新限额表、仅记载 Extract 的透明路径、退役的 Nano Banana Pro，以及 Flow Tools 消耗积分的警示。
 
 ## 工作流程
@@ -146,8 +146,11 @@ flow-images/
 ├── evals/
 │   └── evals.json                # 触发与任务评估用例
 ├── .github/
-│   └── workflows/
-│       └── tests.yml             # CI：Python 3.10–3.13 跑 unittest
+│   ├── workflows/
+│   │   └── tests.yml             # CI：Python 3.10–3.14 + Windows 跑 unittest，校验样例资产
+│   ├── dependabot.yml            # 每周更新 GitHub Actions
+│   └── ISSUE_TEMPLATE/
+│       └── bug_report.yml        # Bug 反馈表单
 ├── README.md                     # English README
 ├── README_zh.md                  # 简体中文 README
 ├── CONTRIBUTING.md               # 贡献指南
@@ -176,7 +179,7 @@ python scripts/check_image.py out/raw.jpg --rename-to teapot-2k
 | `--expect-ratio 1:1` | 精确的最简宽高比 |
 | `--min-width N` / `--min-height N` | 最小像素尺寸 |
 | `--expect-alpha` | 要求 alpha 通道；JPEG 必然失败 |
-| `--rename-to NAME` | 改名为指定基名（去重，扩展名以检测格式为准） |
+| `--rename-to NAME` | 改名为指定基名（去重，扩展名以检测格式为准；仅在其它检查通过时执行） |
 
 退出码 `0` 表示所有要求的检查均通过。JSON 包含 `ok`、`errors`、`bytes`、`format`、`extension`、`alpha`、`width`、`height`（`path` 使用宿主机路径分隔符）。
 

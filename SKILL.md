@@ -4,7 +4,7 @@ description: "Generate still images with Google Flow (labs.google/flow) image mo
 compatibility: Requires browser access with an authenticated Google Flow session (18+, supported region; ego-browser preferred, but any browser tool or manual browser operation also works), Python 3.10+ for the local image checker.
 metadata:
   author: flow-images
-  version: "1.4.2"
+  version: "1.4.3"
 ---
 
 # Google Flow 生图（浏览器）
@@ -38,7 +38,7 @@ metadata:
 
 5. **下载与本地校验**
    - 在编辑详情页点下载按钮，菜单选「原始大小」项（4K/8K 是升级项，不要点）；有下载捕获能力的工具（ego-browser 的 `waitForEvent("download")` + `saveAs`；其他工具用各自 API）先挂起 download 事件再点菜单项，同脚本内 `saveAs` 到目标路径；没有就把这一步交给用户在浏览器里点「原始大小」并告知下载路径；点「原始大小」实际按 2K 重新出图，分钟级耗时、时长不定——分段等待（间隔默认 20 秒、总上限默认 10 分钟；按次写临时脚本时把常量 `POLL_MS`、`MAX_WAIT_MS` 放脚本顶部，回读页面状态，未空闲就继续），期间不重复点击、不提前结束脚本，页面空闲仍无事件才重试 1 次。
-   - 用 [`scripts/check_image.py`](scripts/check_image.py) 验文件：格式魔数与扩展名一致、尺寸与所选比例/分辨率档相符、文件完整非空；需要改名时用脚本的去重命名（不覆盖已有文件）。例：
+   - 用 [`scripts/check_image.py`](scripts/check_image.py) 验文件：格式魔数与扩展名一致、文件结构完整（PNG chunk CRC 到 IEND、JPEG 到 EOI、GIF 到 trailer、WebP RIFF/chunk 尺寸吻合）、尺寸与所选比例/分辨率档相符；需要改名时用脚本的去重命名（仅在其它检查通过时执行，不覆盖已有文件）。例：
      ```bash
      python scripts/check_image.py out/teapot.jpg --expect-ratio 1:1 --min-width 1024
      # 需要透明底时追加 --expect-alpha（无真 alpha 通道判失败）
@@ -48,7 +48,7 @@ metadata:
 ## Gotchas
 
 - **先确认是图片模式再生图**：视频才扣积分（人人每日 50 点＋套餐月池），生成开始即扣、失败/拦截 1 小时退回。生成前必须看到面板「0 个点数」字样；若误入视频模式，停下改回图片，不要点生成。
-- **生图 0 积分但有每日限额**：按套餐、按模型每日计数（官文 2026-12-23：无订阅 Nano Banana 3 1K 20/天、原生 2K 不可用；Plus/Pro 1K 150/天、2K 75/天；Ultra 1K 600/天、2K 300/天；NB2.1 与 2 Lite 共享合并池 400/1000/1000；放大另计：2K 200/500/500、4K 仅 Ultra 200/天、8K 仅 Ultra 且限原生 2K 源 50/天，详见 references）。限额自首次生成起 24 小时重置，失败不计数。批量前先查模型与今日用量，不要无界重试。
+- **生图 0 积分但有每日限额**：按套餐/模型每日计数（NB3 按分辨率档，NB2.1/2 Lite 共享池；具体数字与放大另计见 references/README）。限额自首次生成起 24 小时重置，失败/安全拦截不计数。批量前先确认模型与今日用量，限额耗尽停手报告，不要无界重试。
 - **登录与门槛停手**：须 18+ 已验证账号、在支持地区（VPN 不能绕）。登录、选号、验证码出现即停手交用户；ego-browser 下自动推进前先 `handOff`，其他工具同样交还控制权给用户。
 - **截图须稳定化后再截、重试有上限**：实测（2026-12-10，ego-browser）Flow 页 `Page.captureScreenshot` 多次 15 秒超时，根因是主框架导航未提交期间截图无应答，超时后 ego 停掉该导航、页面恢复应答。截图一律走 references 的 `screenshotStable()`（等 `load`/`readyState complete` 后截，最多重试 3 次、退避递增）；3 次仍失败放弃截图，验图看下载落盘文件本身，计数辅以编辑页对象检测按钮。该函数用 ego-browser（Playwright 相近，但不完全等价）API：换用其他浏览器工具时按同思路适配；工具不支持截图或遇截图故障时直接跳过截图，判读以落盘文件为准。不要等 `networkidle`（Flow 持续轮询，可能永不空闲）。
 - **下载入口以实机为准**：点图块进编辑详情页（`/project/<id>/edit/<id>`）点下载按钮，再选分辨率；首项「原始大小 (2K)」为原生尺寸，4K/8K「已高清重塑＋升级」会跳升级页。悬停图块的「更多选项」点击可能被遮挡拦截，走详情页更稳。

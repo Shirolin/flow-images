@@ -4,26 +4,34 @@ import json
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import check_image  # noqa: E402
 
 
-def make_png(width=16, height=16, color_type=2):
+def png_chunk(ctype, payload):
+    crc = zlib.crc32(ctype + payload) & 0xFFFFFFFF
+    return len(payload).to_bytes(4, "big") + ctype + payload + crc.to_bytes(4, "big")
+
+
+def make_png(width=16, height=16, color_type=2, trns=None):
     ihdr = (
         width.to_bytes(4, "big")
         + height.to_bytes(4, "big")
         + bytes([8, color_type, 0, 0, 0])
     )
-    return b"\x89PNG\r\n\x1a\n" + len(ihdr).to_bytes(4, "big") + b"IHDR" + ihdr + b"\x00" * 4
+    out = b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", ihdr)
+    if trns is not None:
+        out += png_chunk(b"tRNS", trns)
+    return out + png_chunk(b"IDAT", zlib.compress(b"")) + png_chunk(b"IEND", b"")
 
 
 def make_jpeg(width=32, height=24, sof=0xC0):
     seg = bytes([8]) + height.to_bytes(2, "big") + width.to_bytes(2, "big") + b"\x01\x01\x11\x00"
-    return b"\xff\xd8\xff\xc0" + (8 + len(seg)).to_bytes(2, "big") + seg if sof == 0xC0 else (
-        b"\xff\xd8\xff" + bytes([sof]) + (8 + len(seg)).to_bytes(2, "big") + seg + b"\xff\xd9"
-    )
+    sos = b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00"
+    return b"\xff\xd8\xff" + bytes([sof]) + (2 + len(seg)).to_bytes(2, "big") + seg + sos + b"\x00\xff\xd9"
 
 
 def make_gif(width=2, height=3, packed=0x00, gce_packed=None):
@@ -32,7 +40,7 @@ def make_gif(width=2, height=3, packed=0x00, gce_packed=None):
         size = 3 * (1 << ((packed & 0x07) + 1))
         out += b"\x00" * size
     if gce_packed is not None:
-        out += b"\x21\xf9\x04" + bytes([gce_packed, 0, 0, 0, 0])
+        out += b"\x21\xf9\x04" + bytes([gce_packed, 0, 0, 0]) + b"\x00"
     return out + b"\x3b"
 
 
@@ -55,8 +63,7 @@ def make_webp_vp8l(width=100, height=50, alpha=False):
 
 
 def make_png_with_trns(color_type=3):
-    chunk = (1).to_bytes(4, "big") + b"tRNS" + b"\x00" + b"\x00" * 4
-    return make_png(color_type=color_type) + chunk
+    return make_png(color_type=color_type, trns=b"\x00")
 
 
 def run_cli(*argv):
@@ -110,6 +117,19 @@ class HeaderParsingTests(unittest.TestCase):
         self.assertEqual(check_image.image_size("webp", data), (640, 480))
         self.assertTrue(check_image.has_alpha("webp", data))
         self.assertFalse(check_image.has_alpha("webp", make_webp_vp8l(64, 48, alpha=False)))
+
+    def test_structure_validation_detects_truncation_and_bad_crc(self):
+        self.assertIsNone(check_image.validate_structure("png", make_png()))
+        self.assertIn("truncated PNG", check_image.validate_structure("png", make_png()[:40]))
+        bad_crc = bytearray(make_png())
+        bad_crc[-1] ^= 0xFF
+        self.assertIn("CRC mismatch", check_image.validate_structure("png", bytes(bad_crc)))
+        self.assertIsNone(check_image.validate_structure("jpeg", make_jpeg()))
+        self.assertIn("missing EOI", check_image.validate_structure("jpeg", make_jpeg()[:-2]))
+        self.assertIsNone(check_image.validate_structure("gif", make_gif()))
+        self.assertIn("missing trailer", check_image.validate_structure("gif", make_gif()[:-1]))
+        self.assertIsNone(check_image.validate_structure("webp", make_webp_vp8x()))
+        self.assertIn("RIFF size", check_image.validate_structure("webp", make_webp_vp8x()[:-1]))
 
 
 class CliTests(unittest.TestCase):
@@ -167,6 +187,43 @@ class CliTests(unittest.TestCase):
             rc, rep = run_cli(second, "--rename-to", "deliverable")
             self.assertEqual(rc, 0)
             self.assertEqual(Path(rep["renamed_to"]).name, "deliverable-1.png")
+
+    def test_rename_only_applies_when_checks_pass_and_name_is_basename(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "wide.png"
+            p.write_bytes(make_png(160, 90, 2))
+            rc, rep = run_cli(p, "--expect-ratio", "1:1", "--rename-to", "deliverable")
+            self.assertEqual(rc, 1)
+            self.assertTrue(p.exists())
+            self.assertNotIn("renamed_to", rep)
+            ok = Path(d) / "ok.png"
+            ok.write_bytes(make_png(8, 8, 2))
+            rc, rep = run_cli(ok, "--rename-to", "sub/deliverable")
+            self.assertEqual(rc, 1)
+            self.assertTrue(ok.exists())
+            self.assertTrue(any("--rename-to" in e for e in rep["errors"]))
+
+    def test_negative_min_size_is_a_usage_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "ok.png"
+            p.write_bytes(make_png(8, 8, 2))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                run_cli(p, "--min-width", "-1")
+            self.assertEqual(cm.exception.code, 2)
+
+    def test_truncated_body_fails_even_with_valid_header(self):
+        with tempfile.TemporaryDirectory() as d:
+            png = Path(d) / "truncated.png"
+            png.write_bytes(make_png(2048, 2048, 6)[:40])
+            rc, rep = run_cli(png, "--expect-alpha")
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("truncated PNG" in e for e in rep["errors"]))
+            jpg = Path(d) / "truncated.jpg"
+            jpg.write_bytes(make_jpeg(2048, 2048)[:-2])
+            rc, rep = run_cli(jpg)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("missing EOI" in e for e in rep["errors"]))
 
     def test_truncated_or_corrupt_header_fails_without_dimension_flags(self):
         with tempfile.TemporaryDirectory() as d:

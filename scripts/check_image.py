@@ -10,11 +10,15 @@ Verifies, using only the standard library:
   --min-height are given
 - pixel dimensions must parse from the header (truncated/corrupt headers fail
   even without dimension flags)
+- file structure must be complete: PNG chunks with valid CRC through IEND,
+  JPEG scan data through EOI, GIF blocks through the trailer, WebP RIFF and
+  chunk sizes matching the file length
 - optional --expect-alpha: require an alpha channel (PNG color type 4/6 or a
   tRNS chunk, WebP VP8X/VP8L alpha flag, or a GIF Graphic Control Extension
   transparent-color flag; JPEG never has alpha)
 - optional --rename-to TARGET: rename in place with dedupe (never overwrites:
-  appends -1, -2, ...), fixing the extension to match the detected format
+  appends -1, -2, ...), fixing the extension to match the detected format;
+  only applied when the other checks pass
 
 Prints one JSON object; exit 0 = pass, 1 = check failed, 2 = usage/io error.
 """
@@ -26,6 +30,7 @@ import math
 import re
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 EXT_BY_FORMAT = {"jpeg": ".jpg", "png": ".png", "webp": ".webp", "gif": ".gif"}
@@ -112,50 +117,150 @@ def image_size(fmt: str, data: bytes) -> tuple[int, int] | None:
     return None
 
 
-def gif_has_transparency(data: bytes) -> bool:
-    """True if any GIF Graphic Control Extension sets the transparent-color flag."""
+def validate_jpeg(data: bytes) -> str | None:
+    i = 2
+    while i + 3 < len(data):
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        marker = data[i + 1]
+        if marker == 0xFF:  # fill byte
+            i += 1
+            continue
+        if marker == 0xDA:  # SOS: entropy-coded data follows until EOI
+            if data.rfind(b"\xff\xd9", i + 2) > i + 1:
+                return None
+            return "truncated JPEG (missing EOI)"
+        if marker == 0xD9:  # EOI before any scan
+            return "JPEG has no scan data"
+        if marker in (0x01, 0xD8) or 0xD0 <= marker <= 0xD7:
+            i += 2
+            continue
+        if i + 4 > len(data):
+            return "truncated JPEG segment header"
+        seg_len = struct.unpack(">H", data[i + 2 : i + 4])[0]
+        if seg_len < 2:
+            return "invalid JPEG segment length"
+        i += 2 + seg_len
+    return "truncated JPEG (missing SOS)"
+
+
+def validate_png(data: bytes) -> str | None:
+    pos = 8
+    seen_ihdr = seen_idat = seen_iend = False
+    first = True
+    while pos + 8 <= len(data):
+        length = int.from_bytes(data[pos : pos + 4], "big")
+        ctype = data[pos + 4 : pos + 8]
+        end = pos + 12 + length
+        if end > len(data):
+            return "truncated PNG chunk"
+        crc = int.from_bytes(data[pos + 8 + length : end], "big")
+        if zlib.crc32(ctype + data[pos + 8 : pos + 8 + length]) & 0xFFFFFFFF != crc:
+            return "PNG chunk CRC mismatch"
+        if first:
+            if ctype != b"IHDR" or length != 13:
+                return "PNG missing IHDR"
+            first = False
+            seen_ihdr = True
+        elif ctype == b"IDAT":
+            seen_idat = True
+        elif ctype == b"IEND":
+            if length != 0:
+                return "invalid PNG IEND chunk"
+            seen_iend = True
+            pos = end
+            break
+        pos = end
+    if not seen_ihdr:
+        return "truncated PNG (missing IHDR)"
+    if not seen_idat:
+        return "truncated PNG (missing IDAT)"
+    if not seen_iend:
+        return "truncated PNG (missing IEND)"
+    if pos != len(data):
+        return "trailing data after PNG IEND"
+    return None
+
+
+def validate_webp(data: bytes) -> str | None:
+    if len(data) < 12:
+        return "truncated WebP header"
+    riff_size = int.from_bytes(data[4:8], "little")
+    if riff_size + 8 != len(data):
+        return "WebP RIFF size mismatch (truncated or trailing data)"
+    pos = 12
+    while pos + 8 <= len(data):
+        size = int.from_bytes(data[pos + 4 : pos + 8], "little")
+        pos += 8 + size + (size & 1)
+        if pos > len(data):
+            return "truncated WebP chunk"
+    if pos != len(data):
+        return "truncated WebP chunk"
+    return None
+
+
+def parse_gif(data: bytes) -> tuple[bool, bool]:
+    """Return (complete, has_transparency) by walking GIF blocks to the trailer."""
     if len(data) < 13:
-        return False
+        return False, False
     packed = data[10]
     pos = 13
     if packed & 0x80:  # Global Color Table present
         pos += 3 * (1 << ((packed & 0x07) + 1))
+    transparent = False
     while pos < len(data):
         block = data[pos]
         if block == 0x3B:  # trailer
-            return False
+            return True, transparent
         if block == 0x21:  # extension introducer
             if pos + 1 >= len(data):
-                return False
+                return False, transparent
             label = data[pos + 1]
             pos += 2
             if label == 0xF9 and pos + 1 < len(data) and data[pos] >= 4:
                 # GCE packed field: bit 0 = transparent color flag
                 if data[pos + 1] & 0x01:
-                    return True
-            while pos < len(data):  # skip sub-blocks
-                size = data[pos]
-                pos += 1
-                if size == 0:
-                    break
-                pos += size
+                    transparent = True
         elif block == 0x2C:  # image descriptor
             if pos + 10 > len(data):
-                return False
+                return False, transparent
             img_packed = data[pos + 9]
             pos += 10
             if img_packed & 0x80:  # Local Color Table present
                 pos += 3 * (1 << ((img_packed & 0x07) + 1))
             pos += 1  # LZW minimum code size
-            while pos < len(data):  # skip image data sub-blocks
-                size = data[pos]
-                pos += 1
-                if size == 0:
-                    break
-                pos += size
         else:
-            return False
-    return False
+            return False, transparent
+        terminated = False
+        while pos < len(data):  # skip sub-blocks to the zero-length terminator
+            size = data[pos]
+            pos += 1
+            if size == 0:
+                terminated = True
+                break
+            pos += size
+        if not terminated:
+            return False, transparent
+    return False, transparent
+
+
+def gif_has_transparency(data: bytes) -> bool:
+    """True if any GIF Graphic Control Extension sets the transparent-color flag."""
+    return parse_gif(data)[1]
+
+
+def validate_structure(fmt: str, data: bytes) -> str | None:
+    if fmt == "jpeg":
+        return validate_jpeg(data)
+    if fmt == "png":
+        return validate_png(data)
+    if fmt == "webp":
+        return validate_webp(data)
+    if fmt == "gif":
+        complete, _ = parse_gif(data)
+        return None if complete else "truncated GIF (missing trailer)"
+    return "unknown format"
 
 
 def png_has_trns(data: bytes) -> bool:
@@ -226,6 +331,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--expect-alpha", action="store_true", help="require an alpha channel (transparent-capable format)")
     ap.add_argument("--rename-to", help="rename file to this basename (deduped, extension fixed to detected format)")
     args = ap.parse_args(argv)
+    if args.min_width < 0 or args.min_height < 0:
+        ap.error("--min-width and --min-height must be non-negative")
 
     src = Path(args.image)
     report: dict = {"path": str(src), "ok": False, "errors": []}
@@ -249,6 +356,9 @@ def main(argv: list[str]) -> int:
         report["extension"] = ext
         if FORMAT_BY_EXT.get(ext) != fmt:
             report["errors"].append(f"extension {ext or '(none)'} disagrees with format {fmt} (expected {expected_ext})")
+        structure_error = validate_structure(fmt, data)
+        if structure_error:
+            report["errors"].append(structure_error)
 
         alpha = has_alpha(fmt, data)
         report["alpha"] = alpha
@@ -274,14 +384,17 @@ def main(argv: list[str]) -> int:
             if h < args.min_height:
                 report["errors"].append(f"height {h} < min-height {args.min_height}")
 
-    if args.rename_to and fmt:
-        target = dedupe(src.parent / (Path(args.rename_to).stem + EXT_BY_FORMAT[fmt]))
-        if target != src:
-            src.rename(target)
-            report["renamed_to"] = str(target)
-            # a pure extension/numbering fix is not a check failure on its own
-            report["errors"] = [e for e in report["errors"] if "disagrees" not in e]
-        report["path"] = str(target)
+    if args.rename_to is not None:
+        if not args.rename_to or Path(args.rename_to).name != args.rename_to:
+            report["errors"].append("--rename-to must be a non-empty basename without path separators")
+        elif fmt and not [e for e in report["errors"] if not e.startswith("extension ")]:
+            target = dedupe(src.parent / (args.rename_to + EXT_BY_FORMAT[fmt]))
+            if target != src:
+                src.rename(target)
+                report["renamed_to"] = str(target)
+                # a pure extension/numbering fix is not a check failure on its own
+                report["errors"] = [e for e in report["errors"] if "disagrees" not in e]
+            report["path"] = str(target)
 
     report["ok"] = not report["errors"]
     print(json.dumps(report, ensure_ascii=False))
