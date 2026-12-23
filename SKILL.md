@@ -4,7 +4,7 @@ description: "Generate still images with Google Flow (labs.google/flow) image mo
 compatibility: Requires browser access with an authenticated Google Flow session (18+, supported region; ego-browser preferred, but any browser tool or manual browser operation also works), Python 3.10+ for the local image checker.
 metadata:
   author: flow-images
-  version: "1.4.3"
+  version: "1.4.4"
 ---
 
 # Google Flow 生图（浏览器）

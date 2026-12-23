@@ -33,9 +33,6 @@ def parse_jpeg(d: bytes) -> tuple[str | None, tuple[int, int] | None]:
             i += 1
             continue
         m = d[i + 1]
-        if m in SOF_MARKERS and size is None and i + 9 <= len(d):
-            h, w = struct.unpack(">HH", d[i + 5 : i + 9])
-            size = (w, h)
         if m == 0xDA:  # SOS: entropy data runs until EOI
             return (None if d.rfind(b"\xff\xd9", i + 2) > i + 1 else "truncated JPEG (missing EOI)"), size
         if m == 0xD9: return "JPEG has no scan data", size  # EOI before any scan
@@ -45,7 +42,14 @@ def parse_jpeg(d: bytes) -> tuple[str | None, tuple[int, int] | None]:
         if i + 4 > len(d): return "truncated JPEG segment header", size
         seg_len = struct.unpack(">H", d[i + 2 : i + 4])[0]
         if seg_len < 2: return "invalid JPEG segment length", size
-        i += 2 + seg_len
+        seg_end = i + 2 + seg_len
+        if m in SOF_MARKERS:
+            if seg_len < 8: return "invalid JPEG SOF segment length", size
+            if size is None:
+                if seg_end > len(d): return "truncated JPEG SOF segment", size
+                h, w = struct.unpack(">HH", d[i + 5 : i + 9])
+                size = (w, h)
+        i = seg_end
     return "truncated JPEG (missing SOS)", size
 
 
@@ -189,7 +193,12 @@ def main(argv: list[str]) -> int:
         errs.append("not a file")
         print(json.dumps(report, ensure_ascii=False))
         return 2
-    d = src.read_bytes()
+    try:
+        d = src.read_bytes()
+    except OSError as exc:
+        errs.append(f"could not read file: {exc}")
+        print(json.dumps(report, ensure_ascii=False))
+        return 2
     report["bytes"] = len(d)
     if not d: errs.append("empty file")
     fmt = report["format"] = detect_format(d)
@@ -200,8 +209,13 @@ def main(argv: list[str]) -> int:
         report["extension"] = ext
         if FORMAT_BY_EXT.get(ext) != fmt:
             errs.append(f"extension {ext or '(none)'} disagrees with format {fmt} (expected {EXT_BY_FORMAT[fmt]})")
-        if e := validate_structure(fmt, d): errs.append(e)
-        alpha = report["alpha"] = has_alpha(fmt, d)
+        if fmt == "gif":
+            complete, alpha = parse_gif(d)
+            structure_error = None if complete else "truncated GIF (missing trailer)"
+        else:
+            structure_error, alpha = validate_structure(fmt, d), has_alpha(fmt, d)
+        if structure_error: errs.append(structure_error)
+        report["alpha"] = alpha
         if args.expect_alpha and not alpha:
             errs.append("expected alpha channel, none present (transparent output required)")
         size = image_size(fmt, d)
@@ -229,8 +243,14 @@ def main(argv: list[str]) -> int:
             while target.exists():
                 target = src.parent / f"{args.rename_to}-{n}{EXT_BY_FORMAT[fmt]}"
                 n += 1
-            src.rename(target)
+            try:
+                src.rename(target)
+            except OSError as exc:
+                errs.append(f"could not rename file: {exc}")
+                print(json.dumps(report, ensure_ascii=False))
+                return 2
             report["renamed_to"] = report["path"] = str(target)
+            report["extension"] = EXT_BY_FORMAT[fmt]
             report["errors"] = [e for e in errs if "disagrees" not in e]
     report["ok"] = not report["errors"]
     print(json.dumps(report, ensure_ascii=False))

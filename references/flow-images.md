@@ -119,12 +119,11 @@ async function screenshotStable(page, path) {
 
 ## 模型、限额与积分
 
-官文结论（来源：support.google.com/flow）：
+官文结论（来源：support.google.com/flow，核查 2026-12-23）的完整套餐限额表、放大限额、积分与水印细节统一维护在 [`README_zh.md`](../README_zh.md#限额积分与水印) / [`README.md`](../README.md#quotas-credits--watermark)，此处只保留执行底线：
 
-- 模型：Nano Banana 3（原生 1K/2K、最多 14 张参考图、Styles）；Nano Banana Pro 已于 2026-12-22 退役；NB2.1 与 2 Lite 共享合并每日池。
-- 生图限额（官文 2026-12-23，按套餐、按模型每日）：无订阅 NB3 原生 1K 20/天、原生 2K 不可用，NB2 合并池 400/天；Plus/Pro NB3 1K 150/天、2K 75/天，NB2 合并池 1,000/天；Ultra NB3 1K 600/天、2K 300/天，NB2 合并池 1,000/天。放大另计：2K 放大 200/500/500（无订阅/Plus&Pro/Ultra）、4K 放大仅 Ultra 200/天、8K 放大仅 Ultra 且源图须为原生 2K 50/天。每日限额自该模型（或共享池）首次生成起 24 小时重置，失败/安全拦截不计数；另有短时速率限制。
-- 积分纪律：图片生成/放大当前 0 积分；视频才扣积分（生成开始即扣、失败/拦截 1 小时内退回；人人每日 50 Flow credits＋套餐月池）。官文提示以提示框设置里显示的最新消耗为准；生图前仍须核对模式为 Image 且面板显示「0 个点数」；Tools 生成的媒体可能消耗 credits，勿从工具入口生图。
-- 水印：所有输出带 SynthID 隐形水印；可见水印开关在头像下拉菜单「Visible watermarking」，印度/韩国/越南的非 Google One AI Ultra 20x 用户强制显示。
+- 模型统一 Nano Banana 3（原生 1K/2K；Pro 已于 2026-12-22 退役，NB2.1/2 Lite 共享池仅作背景信息，不自动降级使用）。每日限额自该模型（或共享池）首次生成起 24 小时重置，失败/安全拦截不计数；另有短时速率限制。
+- 图片生成/放大当前 0 积分，视频才扣积分（生成开始即扣、失败/拦截 1 小时内退回）；生图前必须确认模式为 Image 且面板显示「0 个点数」。Tools 生成的媒体可能消耗 credits，勿从工具入口生图。
+- 所有输出带 SynthID 隐形水印；可见水印开关为头像菜单「Visible watermarking」，部分非 Ultra 地区的 20x 用户强制显示。
 
 ## Gotchas
 

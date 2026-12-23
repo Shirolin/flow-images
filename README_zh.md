@@ -181,7 +181,7 @@ python scripts/check_image.py out/raw.jpg --rename-to teapot-2k
 | `--expect-alpha` | 要求 alpha 通道；JPEG 必然失败 |
 | `--rename-to NAME` | 改名为指定基名（去重，扩展名以检测格式为准；仅在其它检查通过时执行） |
 
-退出码 `0` 表示所有要求的检查均通过。JSON 包含 `ok`、`errors`、`bytes`、`format`、`extension`、`alpha`、`width`、`height`（`path` 使用宿主机路径分隔符）。
+退出码 `0` 表示所有要求的检查均通过，`1` 表示校验失败，`2` 表示用法或文件 I/O 错误（文件不存在、不可读或改名失败）。JSON 包含 `ok`、`errors`、`bytes`、`format`、`extension`、`alpha`、`width`、`height`（`path` 使用宿主机路径分隔符）。
 
 ## 限额、积分与水印
 

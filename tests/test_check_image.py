@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zlib
 from pathlib import Path
 
@@ -131,6 +132,12 @@ class HeaderParsingTests(unittest.TestCase):
         self.assertIsNone(check_image.validate_structure("webp", make_webp_vp8x()))
         self.assertIn("RIFF size", check_image.validate_structure("webp", make_webp_vp8x()[:-1]))
 
+    def test_jpeg_sof_segment_length_is_validated(self):
+        bad_short = b"\xff\xd8\xff\xc0\x00\x02" + b"\x00" * 8
+        self.assertIn("SOF segment length", check_image.validate_structure("jpeg", bad_short))
+        truncated = b"\xff\xd8\xff\xc0\x00\x0a\x08\x00"
+        self.assertIn("truncated JPEG SOF", check_image.validate_structure("jpeg", truncated))
+
 
 class CliTests(unittest.TestCase):
     def test_pass_with_ratio_and_min_width(self):
@@ -152,6 +159,14 @@ class CliTests(unittest.TestCase):
             self.assertFalse(rep["ok"])
             self.assertTrue(any("is not 1:1" in e for e in rep["errors"]))
             self.assertTrue(any("min-width 2000" in e for e in rep["errors"]))
+
+    def test_min_height_constraint_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "short.png"
+            p.write_bytes(make_png(100, 50, 2))
+            rc, rep = run_cli(p, "--min-height", "80")
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("height 50 < min-height 80" in e for e in rep["errors"]))
 
     def test_bad_ratio_is_reported_not_traceback(self):
         with tempfile.TemporaryDirectory() as d:
@@ -181,6 +196,8 @@ class CliTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertFalse(first.exists())
             self.assertEqual(Path(rep["renamed_to"]).name, "deliverable.png")
+            self.assertEqual(rep["extension"], ".png")
+            self.assertEqual(Path(rep["path"]).suffix, ".png")
 
             second = Path(d) / "raw2.jpg"
             second.write_bytes(make_png(8, 8, 2))
@@ -211,6 +228,36 @@ class CliTests(unittest.TestCase):
             with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
                 run_cli(p, "--min-width", "-1")
             self.assertEqual(cm.exception.code, 2)
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                run_cli(p, "--min-height", "-1")
+            self.assertEqual(cm.exception.code, 2)
+
+    def test_io_errors_return_exit_code_2_with_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "ok.png"
+            p.write_bytes(make_png(8, 8, 2))
+            with mock.patch.object(check_image.Path, "read_bytes", side_effect=PermissionError("denied")):
+                rc, rep = run_cli(p)
+            self.assertEqual(rc, 2)
+            self.assertFalse(rep["ok"])
+            self.assertTrue(any("could not read file" in e for e in rep["errors"]))
+
+            with mock.patch.object(check_image.Path, "rename", side_effect=PermissionError("denied")):
+                rc, rep = run_cli(p, "--rename-to", "renamed")
+            self.assertEqual(rc, 2)
+            self.assertFalse(rep["ok"])
+            self.assertTrue(any("could not rename file" in e for e in rep["errors"]))
+            self.assertNotIn("renamed_to", rep)
+
+    def test_gif_cli_scans_blocks_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "a.gif"
+            p.write_bytes(make_gif(packed=0x81, gce_packed=0x01))
+            with mock.patch.object(check_image, "parse_gif", wraps=check_image.parse_gif) as pg:
+                rc, rep = run_cli(p, "--expect-alpha")
+            self.assertEqual(rc, 0)
+            self.assertTrue(rep["alpha"])
+            self.assertEqual(pg.call_count, 1)
 
     def test_truncated_body_fails_even_with_valid_header(self):
         with tempfile.TemporaryDirectory() as d:

@@ -181,7 +181,7 @@ python scripts/check_image.py out/raw.jpg --rename-to teapot-2k
 | `--expect-alpha` | Require an alpha channel; JPEG always fails |
 | `--rename-to NAME` | Rename to this basename (deduplicated, extension fixed to detected format; applied only when the other checks pass) |
 
-Exit code `0` means all requested checks passed. The JSON reports `ok`, `errors`, `bytes`, `format`, `extension`, `alpha`, `width`, and `height` (`path` uses the host OS separator).
+Exit code `0` means all requested checks passed, `1` means a check failed, and `2` means a usage or file I/O error (missing/unreadable file or failed rename). The JSON reports `ok`, `errors`, `bytes`, `format`, `extension`, `alpha`, `width`, and `height` (`path` uses the host OS separator).
 
 ## Quotas, Credits & Watermark
 
